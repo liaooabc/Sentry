@@ -35,6 +35,30 @@ expect(isPrereleaseVersion("1.2.3rc1"), "rc1 连写判为测试版")
 expect(!isPrereleaseVersion("4.0.0"), "正式版不误判")
 expect(!isPrereleaseVersion("2026.3.1"), "日期版本不误判")
 
+// MARK: - isBuildOnlyBump：cask 把构建号拼进版本号时的假更新
+// 回归点：元宝本机 2.95.1 / build 611，cask 记 2.95.1.611；
+// 剪映本机 11.9.2，cask 记 11.9.2.13615。都是最新版，却挂「可更新」。
+// 旧规则尾段 >=6 位只认 Office 的日期构建号，漏掉了这两种短构建号。
+
+expect(Cask.isBuildOnlyBump("2.95.1.611", over: "2.95.1", build: "611"),
+       "元宝：尾段 == 本机 build（611）→ 同一版本")
+expect(Cask.isBuildOnlyBump("11.9.2.13615", over: "11.9.2", build: "11.9.2"),
+       "剪映：尾段 13615（5 位）→ 构建号，同一版本")
+expect(Cask.isBuildOnlyBump("16.114.26101123", over: "16.114", build: "16.114.26102031"),
+       "Office：尾段 26101123（8 位）→ 构建号，同一版本")
+expect(Cask.isBuildOnlyBump("1.2.3.4567", over: "1.2.3", build: nil),
+       "没给 build 时，尾段 >=4 位仍判构建号")
+expect(!Cask.isBuildOnlyBump("1.14.5", over: "1.14.4", build: nil),
+       "正常补丁版尾段 1 位 → 真是更新，不能压掉")
+expect(!Cask.isBuildOnlyBump("1.14.4.5", over: "1.14.4", build: "5x"),
+       "尾段 1 位且对不上 build → 真是更新")
+expect(!Cask.isBuildOnlyBump("2.0.0-beta.1", over: "2.0.0", build: nil),
+       "尾段带字母（beta）→ 不是构建号")
+expect(!Cask.isBuildOnlyBump("1.2.3", over: "1.2.3", build: nil),
+       "版本相同（段数没变）→ 不进构建号分支")
+expect(!Cask.isBuildOnlyBump("2.0.0.1234", over: "1.0", build: nil),
+       "前缀不一致 → 不是同一版本的构建号")
+
 // MARK: - Scanner.hasAppStoreReceipt：假收据识别
 // 回归点：第三方直装版塞的 20 字节「收据」只有一行安装站网址，
 // 不能当成商店包（否则被钉死在 iTunes 查询上，无检测源）。
@@ -129,11 +153,17 @@ if FileManager.default.fileExists(atPath: affinity) {
     expectEqual(Scanner.displayName(forPath: affinity), "Affinity",
                 "Affinity → 显示 Affinity（不是 CFBundleDisplayName 的 for China）")
 }
-// 回归点 3：豆包的中文名只在 zh_CN.lproj 里，displayName 会退回 "Doubao"
+// 回归点 3：豆包的中文名只在 zh_CN.lproj 里。
+// 断言必须跟着系统语言走：中文系统 Finder 显示「豆包」，
+// 英文系统（本机 en-001）显示 "Doubao" —— 两种都是 displayName 的正确结果，
+// 硬编码任何一种都会在另一种语言的环境上假失败（这正是接进 build.sh 后暴露的第一个问题）。
 let doubao = "/Applications/Doubao.app"
 if FileManager.default.fileExists(atPath: doubao) {
-    expectEqual(Scanner.displayName(forPath: doubao), "豆包",
-                "Doubao.app → 显示中文名 豆包")
+    let zhPref = (UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? [""])
+        .contains { $0.hasPrefix("zh") }
+    expectEqual(Scanner.displayName(forPath: doubao),
+                zhPref ? "豆包" : "Doubao",
+                zhPref ? "Doubao.app → 显示中文名 豆包" : "英文系统 Doubao.app → 显示 Doubao（正确，不是代码回归）")
 }
 
 // MARK: - Cask 映射表：换过产品线的 App 不许钉在老 cask 上
@@ -162,6 +192,15 @@ if let data = FileManager.default.contents(atPath: mapPath),
     expectEqual(bundles["com.tdesktop.Telegram"], "telegram-desktop",
                 "Telegram Desktop → telegram-desktop（不是原生版 telegram）")
     expectEqual(bundles["ru.keepcoder.Telegram"], "telegram", "原生版 Telegram 仍归 telegram")
+    // 国行 Affinity：名字跟国际版 cask affinity 撞了，但版本各自走，明文排除。
+    if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let excluded = obj["exclude"] as? [String] {
+        expect(excluded.contains("com.canva.affinity-cn"), "国行 Affinity 排除国际版 cask")
+        expect(excluded.contains("com.nousresearch.hermes"), "Hermes 本体排除 cask（版本写死 0.0.0，靠自更新）")
+        expect(excluded.contains("com.nousresearch.hermes.setup"), "Hermes 安装器壳也排除 cask")
+    } else {
+        print("FAIL  cask-map.json 缺 exclude 段（国行 Affinity / Hermes 会误报）")
+    }
 } else {
     print("SKIP  找不到 \(mapPath)（不在仓库根目录跑？）")
 }
@@ -299,6 +338,46 @@ expect(Rules.mindNodeVersion(in: "<html><body>404 Page not found</body></html>")
 expectEqual(Rules.mindNodeVersion(in: #"<h2 class="releasesTimeline__version"><time>2026.10</time></h2>"#),
             "2026.10", "两位数月份照常比大小")
 
+// MARK: - 商店版 djay：官网发布说明交叉核对（iTunes lookup 滞后）
+// 2026-12-02：官网已发 6.0，十个区的 lookup 全还停在 5.6.11。
+let djayNotesHTML = """
+<li id="6.0" class="tw:mb-5 tw:releases tw:border-b tw:border-gray-200 tw:pb-5">
+<div>December 01, 2026</div><h4>djay Pro 6.0</h4>
+<li id="5.6.11" class="tw:mb-5 tw:releases tw:border-b tw:border-gray-200 tw:pb-5">
+<div>November 10, 2026</div><h4>djay Pro 5.6.11</h4>
+"""
+expectEqual(Checker.releaseNotesVersion(in: djayNotesHTML), "6.0", "官网发布页取最大版本号")
+expect(Checker.releaseNotesVersion(in: "<html><body>404 Page not found</body></html>") == nil,
+       "页面改版 / 打不开时不猜版本号，保留商店结果")
+expect(Checker.releaseNotesVersion(in: #"<li id="5.6.11" class="tw:releases">"#) == "5.6.11",
+       "只有旧条目时也照常取到（不会误判为更新）")
+expectEqual(KnownMASReleaseNotes.page(for: "com.algoriddim.djay-iphone-free"),
+            "https://www.algoriddim.com/djay-pro-mac/releasenotes", "djay 官网发布页白名单")
+expect(KnownMASReleaseNotes.page(for: "com.tencent.qq") == nil,
+       "白名单外的商店 App 不拿官网号核对，避免误报")
+expect(KnownMASReleaseNotes.page(for: nil) == nil, "没有 bundle id 也不崩")
+
+// MARK: - APTV：商店通用号是 iOS 专属更新，Mac 版没跟
+expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.kimen.aptvpro", latest: "1.5.13", current: "1.5.12"),
+       "APTV 1.5.13（适配 iPhone Duo）不报给 Mac 版 1.5.12")
+expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.kimen.aptvpro", latest: "1.5.12", current: "1.5.12"),
+       "版本号相同不误压")
+expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "app.locallyai.Locally", latest: "1.67.0", current: "1.65.0"),
+       "Locally 1.67.0（iPhone Duo 等 iOS 更新）不报给 Mac 版 1.65.0")
+expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "app.locallyai.Locally", latest: "1.65.0", current: "1.65.0"),
+       "Locally 版本号相同不误压")
+expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.gingerlabs.Notability", latest: "16.15.1", current: "16.15"),
+       "Notability 16.15.1（iOS 先发，Mac 商店仍 16.15）不报给 Mac 版")
+expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.gingerlabs.Notability", latest: "16.15", current: "16.15"),
+       "Notability 版本号相同不误压")
+expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.example.other", latest: "1.5.13", current: "1.5.12"),
+       "白名单外的 App 照常报更新")
+expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: nil, latest: "1.5.13", current: "1.5.12"),
+       "没有 bundle id 也不崩")
+let iosNote = KnownStoreIOSOnlyBump.note(latest: "16.15.1")
+expect(iosNote.contains("16.15.1") && iosNote.contains("iOS") && iosNote.count < 40,
+       "压下去的说明是一句中文，不拼整段英文更新说明")
+
 // PastePal 的 feed 写在 SparkleService 代码里，Info.plist 没有 SUFeedURL
 expectEqual(KnownAppcasts.feed(forBundleId: "com.onmyway133.PastePal"),
             "https://raw.githubusercontent.com/onmyway133/archives/master/PastePal.xml",
@@ -368,6 +447,63 @@ expect(sameBuild("91297", "91297"), "源里的构建号跟本机一致 → 装�
 expect(!sameBuild("91298", "91297"), "构建号不同 → 不是同一个包")
 expect(!sameBuild(nil, "91297"), "源里没给构建号 → 不比")
 
+// MARK: - 超长数字段：Int 溢出后静默按 0 比，会把新版本判成旧版本
+let huge = "99999999999999999999999999"
+let hugePlus = "99999999999999999999999998"
+expect(Ver.isNewer("1.0." + huge, than: "1.0." + hugePlus),
+       "超过 Int 范围的数字段按位数/字典序比，不再溢出成 0")
+expect(!Ver.isNewer("1.0." + hugePlus, than: "1.0." + huge), "反过来不成立")
+expect(Ver.compare("1.0.000000000000000000001", "1.0.1") == .orderedSame,
+       "前导零不影响：超长串去零后就是 1")
+// 全角数字 not an ASCII digit: 不当数字比，避免两种写法被当成同一段
+expect(Ver.compare("１.0", "1.0") != .orderedSame, "全角数字按文本段处理，不与 ASCII 数字混为一谈")
+
+// MARK: - 自更新断电残局：主包缺失 + 备份在才恢复，正常状态不碰
+do {
+    let tmp = FileManager.default.temporaryDirectory
+        .appendingPathComponent("sentry-recovery-test-\(UUID().uuidString.prefix(8))")
+    let updateDir = tmp.appendingPathComponent("Update", isDirectory: true)
+    try? FileManager.default.createDirectory(at: updateDir, withIntermediateDirectories: true)
+    let appPath = tmp.appendingPathComponent("Sentry.app").path
+    var exists: [String: Bool] = [:]
+    let fakeExists: (String) -> Bool = { exists[$0] ?? false }
+
+    // 主包在 → 即使有备份也不动（正常状态）
+    exists[appPath] = true
+    exists[updateDir.appendingPathComponent("Sentry-backup.app").path] = true
+    expect(UpdateRecovery.backupToRestore(appPath: appPath, updateDir: updateDir,
+                                          fileExists: fakeExists) == nil,
+           "主包还在时不碰备份")
+
+    // 主包没了 + ASCII 备份名在 → 认出来
+    exists[appPath] = false
+    let asciiBackup = updateDir.appendingPathComponent("Sentry-backup.app")
+    expect(UpdateRecovery.backupToRestore(appPath: appPath, updateDir: updateDir,
+                                          fileExists: fakeExists) == asciiBackup,
+           "主包缺失时认出 ASCII 备份名")
+
+    // 历史中文/英文备份名也认（老用户残局）
+    exists[asciiBackup.path] = false
+    let zhBackup = updateDir.appendingPathComponent("旧版备份.app")
+    exists[zhBackup.path] = true
+    expect(UpdateRecovery.backupToRestore(appPath: appPath, updateDir: updateDir,
+                                          fileExists: fakeExists) == zhBackup,
+           "历史中文备份名也认")
+    exists[zhBackup.path] = false
+    let enBackup = updateDir.appendingPathComponent("Old backup.app")
+    exists[enBackup.path] = true
+    expect(UpdateRecovery.backupToRestore(appPath: appPath, updateDir: updateDir,
+                                          fileExists: fakeExists) == enBackup,
+           "历史英文备份名也认")
+
+    // 主包没了、啥备份也没有 → 不动（不是断电残局）
+    exists[enBackup.path] = false
+    expect(UpdateRecovery.backupToRestore(appPath: appPath, updateDir: updateDir,
+                                          fileExists: fakeExists) == nil,
+           "没有备份就不猜、不动")
+    try? FileManager.default.removeItem(at: tmp)
+}
+
 // 真喂一段 Dia 的 appcast，解析出来要能直接用于比较
 let diaXML = """
 <?xml version="1.0" encoding="utf-8"?>
@@ -431,6 +567,17 @@ expectEqual(betaItems.first?.channel, "beta", "beta 通道标记被读到")
 expectEqual(betaItems.first?.marketingVersion, "2.3.8 Beta 1", "beta 版本号完整保留（没被当成构建号拆掉）")
 expect(isPrereleaseVersion(betaItems.first?.marketingVersion ?? ""), "2.3.8 Beta 1 判为测试版")
 expect(!isPrereleaseVersion(betaItems[1].marketingVersion ?? ""), "2.3.7 正式版不误判")
+
+// MARK: - 实测沉淀：网络超时不能调回 8 秒
+// 开发笔记：CleanShot X 的 appcast 实测要 10 秒。8 秒时它稳定被误报成「更新源超时」，
+// 全量扫描失败数 13；改 15 秒后降到 1（剩下那条是 Luminar Neo 本身 DNS 不通）。
+// 锁住这个数字，免得以后有人「优化速度」把它改小，误报又回来。
+expect(Net.requestTimeout == 15, "请求超时 15 秒：8 秒会误判 CleanShot X 这类慢源")
+
+// MARK: - 本地化：固定跟随系统 + 中文回退
+// 测试程序 Bundle 里没有 en.lproj，L() 必须原样返回中文 key（绝不返回空串或 key 乱码）
+expect(L("重新扫描") == "重新扫描", "中文模式 / 查不到表时原样返回中文")
+expect(String(format: L("版本 %@"), "1.6.1") == "版本 1.6.1", "插值文案中文回退正常")
 
 // MARK: -
 

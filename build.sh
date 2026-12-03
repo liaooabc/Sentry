@@ -26,6 +26,26 @@ else
 fi
 rm -f "$CONC_LOG"
 
+echo "▸ 回归测试（失败就停，不让改坏的判定逻辑编进包里）"
+# Tests/main.swift 依赖这些纯逻辑文件；跟 Tests/run.sh 保持同一份列表，
+# 少一个都会报找不到符号。test 二进制放 build/ 下，不污染 /tmp。
+mkdir -p "$BUILD"
+if ! DEVELOPER_DIR="$CLT_DEV" swiftc -target arm64-apple-macosx15.0 \
+     -o "$BUILD/sentry-tests" \
+     "$SRC/Localization.swift" "$SRC/Models.swift" "$SRC/Version.swift" \
+     "$SRC/Checkers.swift" "$SRC/Scanner.swift" "$SRC/ElectronUpdater.swift" \
+     "$SRC/UpdateRecovery.swift" "$ROOT/Tests/main.swift"; then
+    echo "  ✗ 测试编译失败"
+    exit 1
+fi
+if ! "$BUILD/sentry-tests"; then
+    echo "  ✗ 回归测试失败"
+    exit 1
+fi
+
+echo "▸ 本地化差集检查（只告警，不阻断）"
+python3 "$ROOT/tools/check_localization.py"
+
 echo "▸ 清理"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -37,11 +57,11 @@ DEVELOPER_DIR="$CLT_DEV" swiftc -O -whole-module-optimization \
     "$SRC"/*.swift
 
 echo "▸ 图标（Icon Composer 图层包：圆环 + 箭头，白天白底黑图 / 暗夜黑底白图）"
-ICON_DOC="$ROOT/Resources/AppIcon37.icon"     # 设计源文件（日夜两张 mark SVG + icon.json，可用 Icon Composer 打开改）
-                                            # 名字带编号是为了换图标名能让系统的图标缓存重新取图，
-                                            # 不然 Finder/Dock 会一直显示旧图标（系统缓存目录属 root，删不掉）
-ICON_PKG="$BUILD/AppIcon37.icon"             # actool 只认这个位置，换路径会静默不产出
-                                             # 图标只有一条路：Resources/AppIcon37.icon → actool → Assets.car。
+ICON_DOC="$ROOT/Resources/AppIcon.icon"      # 设计源文件（日夜两张 mark SVG + icon.json，可用 Icon Composer 打开改）
+                                            # 已定版：图标名固定为 AppIcon，不再带编号蹭系统缓存。
+                                            # 编号是早期换图标时为了让 Finder/Dock 重新取图用的，定版后不需要。
+ICON_PKG="$BUILD/AppIcon.icon"               # actool 只认这个位置，换路径会静默不产出
+                                             # 图标只有一条路：Resources/AppIcon.icon → actool → Assets.car。
 # 老的单套 .icns 兜底（tools/make_icon.swift 现画蓝色箭头）已经删掉 —— 那是上一版的设计，
 # 留着它只会在 actool 失败时把旧图标塞进包里，反而更难查。
 if [ -f "$ICON_DOC/icon.json" ]; then
@@ -58,7 +78,7 @@ if [ -f "$ICON_DOC/icon.json" ]; then
     MENUBAR_CATALOG="$ROOT/Resources/Assets.xcassets"
     if DEVELOPER_DIR="$XCODE_DEV" xcrun actool --compile "$ACTOOL_OUT" \
          --platform macosx --minimum-deployment-target 26.0 \
-         --app-icon AppIcon37 --output-partial-info-plist "$BUILD/icon-partial.plist" \
+         --app-icon AppIcon --output-partial-info-plist "$BUILD/icon-partial.plist" \
          "$ICON_PKG" "$MENUBAR_CATALOG" >/dev/null 2>"$BUILD/actool.log"; then
         # 只装 Assets.car：它带 Aqua / DarkAqua / Tinted 三套，Finder、启动台（Apps.app）、
         # 显示简介、快速查看都读同一份，换外观不会"跳出另一个图标"。
@@ -74,13 +94,22 @@ if [ -f "$ICON_DOC/icon.json" ]; then
         exit 1
     fi
 else
-    echo "  ✗ 没找到 Resources/AppIcon37.icon（图标唯一的来源），先找回它再继续。"
+    echo "  ✗ 没找到 Resources/AppIcon.icon（图标唯一的来源），先找回它再继续。"
     exit 1
 fi
 
-echo "▸ 资源（Homebrew Cask 名称表）"
+echo "▸ 资源（Homebrew Cask 名称表 + 白名单 + 英文本地化）"
 mkdir -p "$APP/Contents/Resources"
 cp "$ROOT/Resources/cask-map.json" "$APP/Contents/Resources/cask-map.json"
+# 四张小名单外置：改这个 JSON 不用重编译，代码里有内置兜底防止文件丢失
+cp "$ROOT/Resources/known-apps.json" "$APP/Contents/Resources/known-apps.json"
+# en.lproj 放 Localizable.strings：L() 查不到时原样返回中文 key，
+# 所以中文界面不需要 zh.lproj，英文模式才走这张表。
+if [ -f "$ROOT/Resources/en.lproj/Localizable.strings" ]; then
+    mkdir -p "$APP/Contents/Resources/en.lproj"
+    cp "$ROOT/Resources/en.lproj/Localizable.strings" "$APP/Contents/Resources/en.lproj/"
+    echo "  英文文案 $(grep -c '^"' "$ROOT/Resources/en.lproj/Localizable.strings") 条"
+fi
 
 echo "▸ Info.plist"
 cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"

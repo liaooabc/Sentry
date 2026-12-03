@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-private let warnAmber = Color.orange
+let warnAmber = Color.orange
 
 extension Notification.Name {
     /// ⌘F：菜单栏点「搜索」后，让搜索框成为第一响应者
@@ -199,7 +199,7 @@ final class RowAnchorStore {
 }
 
 /// 把锚点挂进行里
-private struct RowAnchor: NSViewRepresentable {
+struct RowAnchor: NSViewRepresentable {
     let anchorKey: String
     let box: HoverBox
 
@@ -786,11 +786,11 @@ private func computeRowGroups(_ service: UpdateService, _ ui: UIState) -> [RowGr
     let ignored = base.filter { ignoredIds.contains($0.id) }.sorted(by: order)
     let live = base.filter { !ignoredIds.contains($0.id) }
     var groups = [
-        RowGroup(key: "update", title: "可更新", rows: live.filter { $0.status == .updateAvailable }.sorted(by: order)),
-        RowGroup(key: "latest", title: "已是最新", rows: live.filter { $0.status == .upToDate }.sorted(by: order)),
-        RowGroup(key: "unknown", title: "无检测源", rows: live.filter { $0.status == .unknown }.sorted(by: order)),
-        RowGroup(key: "failed", title: "检测失败", rows: live.filter { $0.status == .failed }.sorted(by: order)),
-        RowGroup(key: "ignored", title: "已忽略", rows: ignored),
+        RowGroup(key: "update", title: L("可更新"), rows: live.filter { $0.status == .updateAvailable }.sorted(by: order)),
+        RowGroup(key: "latest", title: L("已是最新"), rows: live.filter { $0.status == .upToDate }.sorted(by: order)),
+        RowGroup(key: "unknown", title: L("无检测源"), rows: live.filter { $0.status == .unknown }.sorted(by: order)),
+        RowGroup(key: "failed", title: L("检测失败"), rows: live.filter { $0.status == .failed }.sorted(by: order)),
+        RowGroup(key: "ignored", title: L("已忽略"), rows: ignored),
     ]
     // 这一页叫「其他」，平时就不列有更新的 App（它们在上一个页签里）；
     // 但当用户在搜索时得能搜到全部，不然"搜不到"会被当成软件坏了。
@@ -914,7 +914,7 @@ struct ContentView: View {
         HStack(spacing: 8) {
             backCapsule { ui.showSettings = false }
 
-            Text("版本 \(updater.currentVersion)")
+            Text(String(format: L("版本 %@"), updater.currentVersion))
                 .font(.system(size: 10.5))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -947,7 +947,7 @@ struct ContentView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .padding(.top, 2)
 
-                Text("有新版就提醒你，数据只存在本机。")
+                Text(L("有新版就提醒你，数据只存在本机。"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -955,41 +955,41 @@ struct ContentView: View {
             .padding(.bottom, 18)
 
             // 版本 / 检查更新这一行原来在设置页，现在搬到关于页——设置页里就不必再放一份
-            aboutSection("信息") {
-                AboutControlRow(symbol: "number", title: "当前版本") {
+            aboutSection(L("信息")) {
+                AboutControlRow(symbol: "number", title: L("当前版本")) {
                     HStack(spacing: 8) {
                         Text("\(updater.currentVersion)（\(appBuild)）")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         if let page = releasePageURL {
-                            Button("发布说明") { NSWorkspace.shared.open(page) }
+                            Button(L("发布说明")) { NSWorkspace.shared.open(page) }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                         } else {
-                            Button("检查更新") { updater.check() }
+                            Button(L("检查更新")) { updater.check() }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                                 .disabled(updater.isChecking)
                         }
                     }
                 }
-                AboutValueRow(symbol: "laptopcomputer", title: "系统",
+                AboutValueRow(symbol: "laptopcomputer", title: L("系统"),
                               value: macOSName, showDivider: hasAvailableUpdate)
                 if case let .available(version, downloadURL, _, hasDMG) = updater.phase {
                     AboutControlRow(symbol: "square.and.arrow.down",
-                                    title: "安装 \(version)", showDivider: false) {
+                                    title: String(format: L("安装 %@"), version), showDivider: false) {
                         if hasDMG {
-                            ConfirmingButton(title: "更新并重启",
-                                             dialogTitle: "现在下载并安装 \(version)？",
-                                             confirmTitle: "更新并重启",
-                                             message: "会下载安装包、替换当前 App，然后自动重新打开。") {
+                            ConfirmingButton(title: L("更新并重启"),
+                                             dialogTitle: String(format: L("现在下载并安装 %@？"), version),
+                                             confirmTitle: L("更新并重启"),
+                                             message: L("会下载安装包、替换当前 App，然后自动重新打开。")) {
                                 updater.install(version: version, downloadURL: downloadURL)
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         } else if let url = URL(string: downloadURL) {
-                            Button("下载") { NSWorkspace.shared.open(url) }
+                            Button(L("下载")) { NSWorkspace.shared.open(url) }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                         }
@@ -997,13 +997,13 @@ struct ContentView: View {
                 }
             }
 
-            aboutSection("反馈") {
-                AboutLinkRow(symbol: "envelope", title: "邮件反馈",
+            aboutSection(L("反馈")) {
+                AboutLinkRow(symbol: "envelope", title: L("邮件反馈"),
                              value: "2598492427@qq.com") {
                     NSWorkspace.shared.open(feedbackMail)
                 }
                 AboutLinkRow(symbol: "link", title: "GitHub",
-                             value: "在浏览器打开", showDivider: false) {
+                             value: L("在浏览器打开"), showDivider: false) {
                     NSWorkspace.shared.open(githubIssues)
                 }
             }
@@ -1059,7 +1059,7 @@ struct ContentView: View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 10, weight: .semibold))
-                Text("返回")
+                Text(L("返回"))
                     .font(.system(size: 12, weight: .medium))
             }
             .padding(.horizontal, 8)
@@ -1076,7 +1076,7 @@ struct ContentView: View {
 
     private var appCopyright: String {
         Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String
-            ?? "© 2026 Sentry · 保留所有权利"
+            ?? L("© 2026 Sentry · 保留所有权利")
     }
 
     /// 反馈邮件入口：收件人、标题、版本和系统版本都预填好，用户只补问题描述。
@@ -1087,9 +1087,9 @@ struct ContentView: View {
         mail.scheme = "mailto"
         mail.path = "2598492427@qq.com"
         mail.queryItems = [
-            URLQueryItem(name: "subject", value: "Sentry 反馈（版本 \(updater.currentVersion)）"),
+            URLQueryItem(name: "subject", value: String(format: L("Sentry 反馈（版本 %@）"), updater.currentVersion)),
             URLQueryItem(name: "body",
-                         value: "\n\n\n——\n版本：\(version)\nmacOS：\(ProcessInfo.processInfo.operatingSystemVersionString)")
+                         value: String(format: L("\n\n\n——\n版本：%@\nmacOS：%@"), version, ProcessInfo.processInfo.operatingSystemVersionString))
         ]
         return mail.url!
     }
@@ -1139,8 +1139,8 @@ struct ContentView: View {
             // 轨道是真的液态玻璃（系统 glassEffect），选中的那一段只是一层淡淡的中性胶囊：
             // 不用系统蓝，才对得上照片 App 那个 日/周/月/年。
             HStack(spacing: 2) {
-                segButton("可更新 \(service.updateCount)", index: 0)
-                segButton("其他 \(rowGroups.reduce(0) { $0 + $1.rows.count })", index: 1)
+                segButton(String(format: L("可更新 %d"), service.updateCount), index: 0)
+                segButton(String(format: L("其他 %d"), rowGroups.reduce(0) { $0 + $1.rows.count }), index: 1)
             }
             .padding(3)
             .coordinateSpace(name: "tabTrack")
@@ -1321,11 +1321,11 @@ struct ContentView: View {
     private var recentSearchesPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("最近搜索")
+                Text(L("最近搜索"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                Button("清除") { ui.clearRecentSearches() }
+                Button(L("清除")) { ui.clearRecentSearches() }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .buttonStyle(.plain)
@@ -1459,10 +1459,10 @@ struct ContentView: View {
     private var emptyState: some View {
         VStack(spacing: 6) {
             Spacer()
-            Text(ui.tab == 0 ? "无更新" : "没有匹配的 App")
+            Text(ui.tab == 0 ? L("无更新") : L("没有匹配的 App"))
                 .font(.title.weight(.semibold))
                 .foregroundStyle(.primary)
-            Text(ui.tab == 0 ? "所有 App 均为最新版本。" : "换个关键词试试")
+            Text(ui.tab == 0 ? L("所有 App 均为最新版本。") : L("换个关键词试试"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -1561,20 +1561,20 @@ private struct ListPage: View {
             item.attributedTitle = menuTitle(title, symbol)
             menu.addItem(item)
         }
-        add("打开", "macwindow") { service.launch(row.app) }
-        add("在访达中显示", "folder") { service.reveal(row.app) }
+        add(L("打开"), "macwindow") { service.launch(row.app) }
+        add(L("在访达中显示"), "folder") { service.reveal(row.app) }
 
         if index == 0 {
-            add("忽略更新", "eye.slash") { service.ignore(row.app) }
+            add(L("忽略更新"), "eye.slash") { service.ignore(row.app) }
         } else {
-            add("提醒更新", "bell") {
+            add(L("提醒更新"), "bell") {
                 service.unignore(row.id)
                 service.undismiss(row.id)
             }
         }
 
         if Uninstaller.canUninstall(row.app) {
-            add("卸载", "trash") {
+            add(L("卸载"), "trash") {
                 // 菜单收起后再弹确认框，避免在菜单跟踪循环里再开一个模态窗口
                 DispatchQueue.main.async {
                     Uninstaller.present(for: row.app) { service.rescan() }
@@ -1728,12 +1728,12 @@ private struct ListPage: View {
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if row.isUpdate {
                     Button { service.dismiss(row) } label: {
-                        swipeLabel("已是最新")
+                        swipeLabel(L("已是最新"))
                     }
                     .tint(.green)
                 } else if service.isDismissed(row.id) {
                     Button { service.undismiss(row.id) } label: {
-                        swipeLabel("恢复提醒")
+                        swipeLabel(L("恢复提醒"))
                     }
                     .tint(.blue)
                 }
@@ -1741,12 +1741,12 @@ private struct ListPage: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if ignored {
                     Button { service.unignore(row.id) } label: {
-                        swipeLabel("恢复提醒")
+                        swipeLabel(L("恢复提醒"))
                     }
                     .tint(.blue)
                 } else {
                     Button { service.ignore(row.app) } label: {
-                        swipeLabel("忽略")
+                        swipeLabel(L("忽略"))
                     }
                     .tint(.gray)
                 }
@@ -1793,7 +1793,7 @@ private struct ListPage: View {
             ui.collapsedGroups[group.key] = !(ui.collapsedGroups[group.key] ?? false)
         }
         .accessibilityElement()
-        .accessibilityLabel("\(group.title)，\(group.rows.count) 个")
+        .accessibilityLabel(String(format: L("%@，%d 个"), group.title, group.rows.count))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction {
             ui.collapsedGroups[group.key] = !(ui.collapsedGroups[group.key] ?? false)
@@ -1876,1257 +1876,3 @@ private struct ListChrome: ViewModifier {
 extension View {
     func listChrome() -> some View { modifier(ListChrome()) }
 }
-
-// MARK: - 玻璃
-
-/// 列表的滚动边缘效果（macOS 26 的液态玻璃）：内容滑到面板最上 / 最下那一段时，
-/// 由系统再做一层渐进模糊 + 淡出。它贴着 ScrollView 自己的边界生效，而顶栏/底栏
-/// 现在是浮在列表上的，所以单靠它看不出「从按钮背后越走越糊」——那部分由 EdgeBlurStrip 补。
-private struct ScrollEdgeBlur: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            // .soft 太透，滚到条底下的内容还看得清；.hard 是系统工具栏那档，糊得更实
-            content.scrollEdgeEffectStyle(.hard, for: [.top, .bottom])
-        } else {
-            content
-        }
-    }
-}
-
-/// 顶栏 / 底栏背后的边缘虚化：一层系统材质，用垂直渐变把强度从边缘往里递减。
-/// 这样行从按钮背后穿过时不是「清楚地贴过去」，而是越靠近面板顶/底越糊、往里逐渐清晰。
-/// 只放在列表和按钮之间，不盖按钮本身，所以控件始终是清楚的。
-private struct EdgeBlurStrip: View {
-    let edge: Edge
-
-    var body: some View {
-        let strong = edge == .top ? UnitPoint.top : UnitPoint.bottom
-        let weak = edge == .top ? UnitPoint.bottom : UnitPoint.top
-        Rectangle()
-            // .regular 还挡不住从玻璃按钮里透出来的字，换成更实的一档；
-            // 渐变把不透明度压住，免得整条变成实心色块。
-            .fill(.thickMaterial)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.92), location: 0),
-                        .init(color: .black.opacity(0.72), location: 0.4),
-                        .init(color: .black.opacity(0.2), location: 0.72),
-                        .init(color: .black.opacity(0), location: 1)
-                    ],
-                    startPoint: strong,
-                    endPoint: weak
-                )
-            )
-            .allowsHitTesting(false)
-    }
-}
-
-/// 自绘玻璃按钮的悬停明暗：鼠标经过时叠一层中性色（深色下变亮、浅色下变暗）
-private struct ScanHoverTint: ViewModifier {
-    @ObservedObject var box: HoverBox
-    func body(content: Content) -> some View {
-        content.background {
-            Capsule()
-                .fill(Color.primary.opacity(box.on ? 0.09 : 0))
-                .animation(.easeOut(duration: 0.12), value: box.on)
-        }
-    }
-}
-
-/// 顶栏「排序 / 搜索」的悬停明暗。跟 ScanHoverTint 同一个观感、同一份透明度，
-/// 区别只是叠在玻璃**上面**：这两颗的玻璃垫在 Menu / Button 底下，
-/// 指针事件被上面那层吃掉，interactive 的悬停高亮永远不亮。
-private struct BarHoverTint: ViewModifier {
-    @ObservedObject var box: HoverBox
-    func body(content: Content) -> some View {
-        content.overlay {
-            Capsule()
-                .fill(Color.primary.opacity(box.on ? 0.09 : 0))
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.12), value: box.on)
-        }
-    }
-}
-
-/// 底栏「扫描」胶囊：自绘玻璃（悬停由 interactive 给），宽度能精确控制
-private struct ScanGlassCapsule: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            content.background(Capsule().fill(Color.primary.opacity(0.06)))
-        }
-    }
-}
-
-/// 扫描胶囊状态。ObservableObject：本机 SwiftUI 宏插件不可用，@State 编不过。
-/// 关键：**只由 service.userScanning 启动** —— 只有用户主动扫描才走进度、菜单呼吸。
-/// 结束时通过 sentryScanTailBegin/End 通知菜单栏：呼吸要跟进度条一起补满再停，
-/// 不能检测一结束就停（进度条还要匀速走好几秒）。后台静默检测不触发动画。
-private final class ScanPhase: ObservableObject {
-    @Published var started: Date?
-    @Published var finishedAt: Date?
-    /// 菜单停下那一刻的进度，完成动画从这里补到 100%
-    @Published var finishFrom: CGFloat = 0
-    /// 收尾淡出：补满并停留后置起，视图据此把蓝条淡出回空闲
-    @Published var fadingOut = false
-    @Published var pressed = false
-    /// 真实检测进度（service.progress = 已完成数/总数）。不再推动显示，
-    /// 只用来兜底「检测真结束了但结束信号迟到/丢失」的情况。
-    @Published var real: CGFloat = 0
-
-    /// 收尾三段：补满 → 停留 → 淡出。补满沿用扫描中的匀速速率（见 finishDuration），
-    /// 不再固定 0.45s 一把梭——那样从低值跳到 100% 会「蹦」。
-    static let doneHold: TimeInterval = 0.35   // 100% 停留
-    static let doneFade: TimeInterval = 0.25   // 淡出回空闲
-    /// 本次补满的时长：剩余量 / 匀速速率。不设上限——扫得快时进度条低，
-    /// 收尾仍按同一速率走完，全程匀速；只钳 0.15s 下限避免临门一脚太拖。
-    @Published private var finishDuration: TimeInterval = 0.45
-
-    /// 扫描中：全程匀速，单一速率，不再分「前段猛冲 / 后段爬行」。
-    /// 目标 13 秒左右匀速走到 95%（约 7.3%/s），真实进度只用来兜底，
-    /// 不让条在末尾几乎停住。封顶 95%——最后 5% 留给「检测真的结束」
-    /// 才补满，条绝不会自己先爬到 100% 卡住。
-    private static let scanCeiling: CGFloat = 0.95
-    private static let scanRate: CGFloat = 0.95 / 13   // 全程恒定 ≈ 7.3%/s
-    private static let slowRate: CGFloat = 0.003       // 到 95% 后兜底极慢爬行 0.3%/s
-    private static let softCap: CGFloat = 0.99         // 慢爬封顶，留最后一点给结束补满
-
-    /// 显示状态：只在 progress(at:) 里按帧演进，TimelineView 每帧调用它。
-    /// 不用 @Published —— TimelineView 自己每帧刷新，不需要发布触发重绘。
-    private var display: CGFloat = 0
-    private var lastNow: Date?
-    /// 真实进度已到 100% 的时刻：用来兜底检测结束信号迟到/丢失的情况
-    private var realFullSince: Date?
-
-    /// checking 变化：true 开始、false 完成。跟菜单动画完全同一个源。
-    func update(checking now: Bool) {
-        if now, started == nil || finishedAt != nil {
-            // 新一轮开始：清掉上一轮残留（含真实进度与匀速跟随状态）
-            started = Date()
-            finishedAt = nil
-            finishFrom = 0
-            real = 0
-            display = 0
-            lastNow = nil
-            realFullSince = nil
-        } else if !now, finishedAt == nil, started != nil {
-            finish()
-        }
-    }
-
-    /// 检测结束：finishFrom 取当前显示值（不跳变），然后补满 → 停留 → 淡出 → 回空闲。
-    /// gen 守卫：期间又开了新一轮就放弃这次收尾，不会把新轮的进度清掉。
-    private func finish() {
-        guard finishedAt == nil else { return }
-        finishFrom = display
-        // 剩余量按同一个匀速速率换算成时长：不管检测多快结束，
-        // 收尾都沿用扫描段的速率走完，整条线从头到尾一个速度，不会蹦。
-        let remain = max(0, 1 - display)
-        finishDuration = max(TimeInterval(remain / Self.scanRate), 0.15)
-        finishedAt = Date()
-        // 通知菜单栏「收尾开始」：呼吸继续，直到补满+停留+淡出全结束再停。
-        NotificationCenter.default.post(name: .sentryScanTailBegin, object: nil)
-        let gen = started
-        DispatchQueue.main.asyncAfter(deadline: .now() + finishDuration + Self.doneHold) {
-            [weak self] in
-            guard let self, self.started == gen, self.finishedAt != nil else { return }
-            // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
-            self.fadingOut = true
-        }
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + finishDuration + Self.doneHold + Self.doneFade
-        ) { [weak self] in
-            guard let self, self.started == gen else { return }
-            self.started = nil
-            self.finishedAt = nil
-            self.finishFrom = 0
-            self.fadingOut = false
-            self.realFullSince = nil
-            // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
-            NotificationCenter.default.post(name: .sentryScanTailEnd, object: nil)
-        }
-    }
-
-    /// TimelineView 每帧调用。扫描中匀速推进，完成后从 finishFrom 补到 100%。
-    /// 返回恒定在 0...1，绝不超过 100%。
-    func progress(at now: Date) -> CGFloat {
-        guard let started else { return 0 }
-        if let finishedAt {
-            // 补满走线性（匀速），和扫描段的速率观感一致；easeOut 会让收尾突然加速。
-            let t = min(max(now.timeIntervalSince(finishedAt) / finishDuration, 0), 1)
-            return min(1, finishFrom + (1 - finishFrom) * CGFloat(t))
-        }
-
-        // 帧间隔钳到 50ms：面板从后台切回来时别让一帧跳过一大截
-        let dt = lastNow.map { min(max(now.timeIntervalSince($0), 0), 0.05) } ?? 0
-        lastNow = now
-
-        // 全程匀速：固定速率推进，不看真实进度、不分段，前面不再冲。
-        // 到 95% 后若检测还没结束，转成极慢爬行（0.3%/s）封顶 99%，
-        // 让条始终在动，同时把最后一点留给「检测结束」的补满动画。
-        if display < Self.scanCeiling {
-            display = min(Self.scanCeiling, display + CGFloat(dt) * Self.scanRate)
-        } else {
-            display = min(Self.softCap, display + CGFloat(dt) * Self.slowRate)
-        }
-
-        // 兜底：真实进度已 100% 但结束信号迟到/丢失 → 0.6 秒后自己收尾，
-        // 绝不让条停在 95% 或满格死等。正常情况结束信号先到，这条不触发。
-        if real >= 1 {
-            if realFullSince == nil { realFullSince = now }
-            else if now.timeIntervalSince(realFullSince!) >= 0.6, finishedAt == nil {
-                // progress(at:) 在视图渲染期间被调用，不能同步改 @Published；
-                // 派到下一个 runloop 再收尾，避免「渲染中改状态」的警告/循环。
-                DispatchQueue.main.async { [weak self] in self?.finish() }
-            }
-        }
-        return min(Self.scanCeiling, display)
-    }
-
-}
-
-/// 按下反馈：把 isPressed 写回 phase，让胶囊底色和缩放跟手势一致。
-private struct ScanPressStyle: ButtonStyle {
-    var phase: ScanPhase
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .onChange(of: configuration.isPressed) { phase.pressed = $0 }
-    }
-}
-
-/// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：虚线圆环 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
-///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；符号始终是同一个圆环，被蓝条盖住时由深转白；
-///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后回空闲。
-private struct ScanCapsule: View {
-    let checking: Bool
-    /// service.progress：真实完成比例，只做结束兜底，不推动显示速度
-    let real: CGFloat
-    let width: CGFloat
-    let hover: HoverBox
-    let action: () -> Void
-
-    // 必须是 @StateObject：用 @ObservedObject + 默认初始值的话，ContentView.body 每次
-    // 因 results/progress/rows 变化重算时，这个子视图会被重建、phase 被换成 started=nil
-    // 的新实例，进度条当场清零 —— 表现为「点了扫描却完全没有进度」。@StateObject 由
-    // SwiftUI 稳定持有同一个实例，跨重建保住 started / finishedAt。
-    @StateObject private var phase = ScanPhase()
-    private static let height: CGFloat = 26
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
-            let raw = phase.progress(at: timeline.date)
-            let p = min(max(raw, 0), 1)
-            // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
-            // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，
-            // 否则结束信号一到、条还没走完，数字先蹦到 100%。
-            let label = p > 0 ? "\(Int(p * 100))%" : "重新扫描"
-
-            Button {
-                guard !checking else { return }
-                action()
-            } label: {
-                ZStack(alignment: .leading) {
-                    // 明确的状态底色：空闲淡、hover 亮、按下更亮
-                    Capsule()
-                        .fill(Color.primary.opacity(
-                            phase.pressed ? 0.18 : (hover.on ? 0.12 : 0.06)))
-                        .animation(.easeOut(duration: 0.10), value: hover.on)
-                        .animation(.easeOut(duration: 0.08), value: phase.pressed)
-
-                    // 蓝条 + 白色数字：收尾淡出时一起淡掉，回空闲是滑出去不是硬切。
-                    ZStack(alignment: .leading) {
-                        // 蓝条：画一条和按钮完全同尺寸的整条胶囊，再用左对齐的矩形
-                        // 遮罩裁出左边 p 那一段。绝不「画一条宽度=p 的胶囊」——那样
-                        // p 很小时宽度小于高度，胶囊会缩成一个圆顶出上下边框，右端
-                        // 也跟着变圆，看起来就是蓝块超出按钮边框。整条胶囊 + 裁剪后，
-                        // 右端始终是圆头、上下永远贴着按钮边，低百分比也不会冒出去。
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .frame(width: width, height: Self.height)
-                            .mask(alignment: .leading) {
-                                GeometryReader { g in
-                                    Rectangle()
-                                        .frame(width: g.size.width * p, height: g.size.height)
-                                }
-                            }
-                            .animation(nil, value: p)
-
-                        capsuleContent(label: label)
-                            .foregroundStyle(Color.white)
-                            .mask(alignment: .leading) {
-                                GeometryReader { g in
-                                    Rectangle()
-                                        .frame(width: g.size.width * p, height: g.size.height)
-                                }
-                            }
-                    }
-                    .opacity(phase.fadingOut ? 0 : 1)
-                    .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
-
-                    // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label)
-                        .foregroundStyle(Color.primary)
-                }
-                .frame(width: width, height: Self.height)
-                .scaleEffect(phase.pressed ? 0.97 : 1)
-                .animation(.easeOut(duration: 0.08), value: phase.pressed)
-            }
-            .buttonStyle(ScanPressStyle(phase: phase))
-            .contentShape(Capsule())
-            .frame(width: width, height: Self.height)
-        }
-        .onAppear { phase.update(checking: checking); phase.real = real }
-        .onHover { hover.on = $0 }
-        .onChange(of: checking) { phase.update(checking: $0) }
-        .onChange(of: real) { phase.real = $0 }
-        .modifier(ScanGlassCapsule())
-    }
-
-    @ViewBuilder
-    private func capsuleContent(label: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: "circle.dashed")
-                .font(.system(size: 11, weight: .medium))
-            Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .monospacedDigit()
-        }
-        .frame(width: width, height: Self.height)
-    }
-}
-
-/// 顶部页签：整条是系统的液态玻璃（glassEffect），悬停/选中胶囊是我们自绘的中性色
-private struct GlassTrack: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
-        }
-    }
-}
-
-/// 两格在轨道里的位置，用偏好值从子视图传上来
-private struct TabFrameKey: PreferenceKey {
-    static var defaultValue: [Int: CGRect] = [:]
-    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
-    }
-}
-
-/// 选中胶囊：位置和宽度直接作为 Shape 的 animatableData 插值。
-/// 之前是 Capsule().frame().offset()——改宽高等于改布局，胶囊滑动的每一帧
-/// 都要重新走一遍布局，压在液态玻璃上就掉帧。改成路径插值后只重画这一个形状。
-private struct PillRect: Shape {
-    var rect: CGRect
-
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
-                                       AnimatablePair<CGFloat, CGFloat>> {
-        get { .init(.init(rect.minX, rect.minY), .init(rect.width, rect.height)) }
-        set {
-            rect = CGRect(x: newValue.first.first, y: newValue.first.second,
-                          width: newValue.second.first, height: newValue.second.second)
-        }
-    }
-
-    func path(in bounds: CGRect) -> Path {
-        Path(roundedRect: rect.offsetBy(dx: bounds.minX, dy: bounds.minY),
-             cornerRadius: rect.height / 2, style: .continuous)
-    }
-}
-
-/// 系统自己的不确定进度指示器（NSProgressIndicator 的 spinning 样式）。
-/// 之前是想让箭头符号自己转：可箭头是方块状的字形，转起来按对角线扫，
-/// 角尖必然扫出圆框；缩小字号又跟旁边的齿轮不一样大。转圈这件事交给系统，
-/// 尺寸、转速、透明度（包括"降低动态效果"）都由它按自身设置来。
-private struct NativeSpinner: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSProgressIndicator {
-        let indicator = NSProgressIndicator()
-        indicator.style = .spinning
-        indicator.controlSize = .small
-        indicator.isIndeterminate = true
-        indicator.isDisplayedWhenStopped = false
-        indicator.startAnimation(nil)
-        return indicator
-    }
-
-    func updateNSView(_ indicator: NSProgressIndicator, context: Context) {}
-}
-
-/// 圆形玻璃按钮（刷新 / 设置齿轮用）：跟分段控件、搜索框同一套材质
-/// 圆形按钮（底栏关于 / 设置 / 退出）：用系统的玻璃按钮样式，悬停明暗由系统给
-private struct GlassCircleButton: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        } else {
-            content.buttonStyle(.plain)
-        }
-    }
-}
-
-/// 胶囊按钮（扫描 / 返回）：用系统的玻璃按钮样式，悬停明暗由系统给
-private struct GlassCapsuleButton: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-        } else {
-            content.buttonStyle(.plain)
-        }
-    }
-}
-
-/// 圆角玻璃卡片（「最近搜索」浮层用）：跟搜索框同一个材质，形状换成矩形圆角
-private struct GlassCard: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: .rect(cornerRadius: 12))
-        } else {
-            content
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
-        }
-    }
-}
-
-/// 搜索态下「点这里不算点别处」的两块地方（窗口坐标）：搜索胶囊 + 最近搜索浮层。
-/// 布局一变就由 WindowRectReporter 刷新，本地鼠标监听器读它。
-/// 只存矩形、不发通知：它一变就重绘会把整条顶栏带进去。
-final class SearchHitAreas {
-    static let shared = SearchHitAreas()
-    var bar: CGRect?
-    var recent: CGRect?
-
-    /// 边缘各自外扩一点：圆角那几像素、玻璃外沿的一点点误差不该判成「点别处」
-    func contains(_ point: NSPoint) -> Bool {
-        if let bar, bar.insetBy(dx: -3, dy: -3).contains(point) { return true }
-        if let recent, recent.insetBy(dx: -3, dy: -3).contains(point) { return true }
-        return false
-    }
-}
-
-/// 一块区域的窗口坐标上报器：只量位置，不参与命中（hitTest 直接返回 nil）。
-private struct WindowRectReporter: NSViewRepresentable {
-    let onChange: (CGRect?) -> Void
-
-    final class Probe: NSView {
-        var onChange: ((CGRect?) -> Void)?
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            report()
-        }
-        override func layout() {
-            super.layout()
-            report()
-        }
-        func report() {
-            guard window != nil, superview != nil else { onChange?(nil); return }
-            onChange?(convert(bounds, to: nil))
-        }
-    }
-
-    func makeNSView(context: Context) -> Probe {
-        let probe = Probe()
-        probe.onChange = onChange
-        return probe
-    }
-
-    func updateNSView(_ probe: Probe, context: Context) {
-        probe.onChange = onChange
-        probe.report()
-    }
-}
-
-/// 搜索输入框包成 NSTextField，是为了两件 SwiftUI 做不到的事：
-/// 1) placeholder 的字号——SwiftUI 的 TextField 会把「搜索」按系统 13 号画，跟左边 11.5 号的分段不一致；
-/// 2) 中文输入法打字时，SwiftUI 的 binding 要等选字/回车才更新，自己画的占位文字就会一直压在拼音上面。
-///    包成 AppKit 之后 placeholder 由系统管，一有字（包括还没上屏的拼音）就消失。
-private struct SearchField: NSViewRepresentable {
-    let ui: UIState
-
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: SearchField
-        var focusObserver: NSObjectProtocol?
-        var setObserver: NSObjectProtocol?
-        /// 点面板里别处就收起搜索态的监听器（只在输入框活着的时候挂着）
-        private var mouseMonitor: Any?
-        init(_ parent: SearchField) { self.parent = parent }
-
-        /// 为什么用本地鼠标监听器，而不是在面板上垫一层透明手势：
-        /// 面板里能点的地方五花八门（分段、行、行内按钮、底栏），垫一层手势会把
-        /// 这些点击全吃掉，变成「点两下才生效」。监听器只看位置，不拦事件。
-        func installMouseMonitor(for field: NSTextField) {
-            guard mouseMonitor == nil else { return }
-            mouseMonitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.leftMouseDown, .rightMouseDown]
-            ) { [weak self, weak field] event in
-                guard let self, let field, let window = field.window,
-                      event.window === window          // 别的窗口（比如菜单弹层）不归这里管
-                else { return event }
-                let point = event.locationInWindow
-                if SearchHitAreas.shared.contains(point) { return event }
-                // 探针还没报上坐标（刚建出来的那一两帧）：退回用输入框自己的框，
-                // 左右各放宽到整条胶囊（放大镜和清除钮都在里面）
-                if SearchHitAreas.shared.bar == nil {
-                    let fallback = field.convert(field.bounds, to: nil).insetBy(dx: -22, dy: -6)
-                    if fallback.contains(point) { return event }
-                }
-                self.collapse(field)
-                return event
-            }
-        }
-
-        /// 收起搜索态。先摘第一响应者再改状态 —— 跟 Esc 那条路同一个坑：
-        /// 直接让 SwiftUI 把输入框从视图树里摘掉的话，NSTextField 还处在编辑中，光标会飘。
-        /// 不动 query：只是把输入框收起来，筛过的列表保持原样，搜索图标会染色提示。
-        func collapse(_ field: NSTextField) {
-            guard parent.ui.searchActive else { return }
-            field.window?.makeFirstResponder(nil)
-            parent.ui.searchActive = false
-        }
-
-        deinit {
-            if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? NSTextField else { return }
-            // 中文输入法还没上屏时，marked text 在 field editor 里，field.stringValue 还是空的；
-            // 读编辑器的 string 才能跟着拼音实时过滤，而不是等回车。
-            let editor = field.currentEditor() as? NSTextView
-            parent.ui.query = editor?.string ?? field.stringValue
-        }
-
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            parent.ui.searchActive = true
-        }
-
-        func controlTextDidEndEditing(_ obj: Notification) {
-            // 延一小会儿再收起「最近搜索」：单击是 按下→抬起 两段，
-            // 第一下就已经结束编辑了，立刻收掉的话抬起的动作落在空处，那一行就点不中。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-                guard let self else { return }
-                let field = obj.object as? NSTextField
-                if field?.currentEditor() == nil { self.parent.ui.searchActive = false }
-            }
-        }
-
-        func control(_ control: NSControl, textView: NSTextView,
-                     doCommandBy commandSelector: Selector) -> Bool {
-            // 回车＝这次搜索告一段落，记进最近搜索；吃掉回车，别让系统响一声
-            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-                parent.ui.commitSearch(textView.string.isEmpty ? parent.ui.query : textView.string)
-                return true
-            }
-            // Esc＝退出搜索态，退回顶栏那两颗按钮。
-            // 先卸掉第一响应者再改状态：直接让 SwiftUI 把输入框从视图树里摘掉，
-            // NSTextField 还处在编辑中，光标会飘到别的地方去。
-            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-                control.window?.makeFirstResponder(nil)
-                parent.ui.applySearch("")
-                parent.ui.searchActive = false
-                return true
-            }
-            return false
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.isEditable = true
-        // 收起时不清查筛选词：再点开搜索，框里得还是原来那个词（不然列表筛着、框却是空的）
-        field.stringValue = ui.query
-        field.font = .systemFont(ofSize: 11.5)
-        field.lineBreakMode = .byTruncatingTail
-        field.cell?.usesSingleLineMode = true
-        field.cell?.wraps = false
-        field.placeholderAttributedString = NSAttributedString(
-            string: "搜索",
-            attributes: [.font: NSFont.systemFont(ofSize: 11.5),
-                         .foregroundColor: NSColor.secondaryLabelColor]
-        )
-        field.delegate = context.coordinator
-        // 点面板里别处 → 自动收起（见 Coordinator.installMouseMonitor）
-        context.coordinator.installMouseMonitor(for: field)
-        // ⌘F 聚焦：面板由 AppDelegate 弹出后发通知，这里接住并把光标放进搜索框
-        context.coordinator.focusObserver = NotificationCenter.default.addObserver(
-            forName: .updateRadarFocusSearch, object: nil, queue: .main
-        ) { [weak field] _ in
-            guard let field, let window = field.window else { return }
-            window.makeFirstResponder(field)
-            field.currentEditor()?.selectAll(nil)
-        }
-        // 外部改写内容（清除按钮、点最近搜索里的一条）：连编辑器一起改，否则界面会两套字
-        context.coordinator.setObserver = NotificationCenter.default.addObserver(
-            forName: .updateRadarSetSearch, object: nil, queue: .main
-        ) { [weak field] note in
-            guard let field, let window = field.window else { return }
-            let word = (note.object as? String) ?? ""
-            field.stringValue = word
-            window.makeFirstResponder(field)
-            if let editor = field.currentEditor() as? NSTextView {
-                editor.string = word
-                editor.setSelectedRange(NSRange(location: word.count, length: 0))
-            }
-        }
-        return field
-    }
-
-    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
-        if let token = coordinator.focusObserver {
-            NotificationCenter.default.removeObserver(token)
-        }
-        if let token = coordinator.setObserver {
-            NotificationCenter.default.removeObserver(token)
-        }
-        // 输入框没了，报告出来的两块区域作废，免得下一轮点到旧位置还算「在搜索区里」
-        SearchHitAreas.shared.bar = nil
-        SearchHitAreas.shared.recent = nil
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.parent = self
-        // 只在外部真的改了内容时回写，别在用户打字（尤其拼音还没上屏）时去重置它
-        if field.stringValue != ui.query, field.currentEditor() == nil {
-            field.stringValue = ui.query
-        }
-    }
-}
-
-private struct GlassSearchField: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: .capsule)
-        } else {
-            content
-                .background(Capsule().fill(Color.primary.opacity(0.06)))
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
-        }
-    }
-}
-
-// MARK: - 单行
-
-/// 无边框按钮：按下时压暗一点点并轻微缩小，胶囊才有「按到了」的反馈
-private struct PressablePlainButton: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .brightness(configuration.isPressed ? -0.10 : 0)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-    }
-}
-
-/// 系统深浅色切换信号。
-///
-/// 可更新列表是 `List { ForEach }`，行视图会被复用缓存：系统外观切换时，别的面板里
-/// 的 SwiftUI Image 会慢半拍重绘，但列表行里的 Image 因为缓存既不重建也不换
-/// representation，表现就是「完全不变」。图标本身是未拍平的 NSImage（浅/深多套
-/// representation 都在），所以这里监听到系统外观广播就 +1，给行里的 Image 套
-/// `.id(version)` 强制重建——重建时 AppKit 会按新的 effectiveAppearance 选对那套。
-final class AppearanceSignal: ObservableObject {
-    static let shared = AppearanceSignal()
-    @Published private(set) var version: Int = 0
-    private var observer: NSObjectProtocol?
-
-    private init() {
-        // 系统深浅色切换是跨进程广播，必须监听 DistributedNotificationCenter；
-        // 进程内的 NotificationCenter.default 收不到。
-        observer = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            // 通知可能先于 AppKit 更新 effectiveAppearance 到达，晚一拍再触发重建，
-            // 保证重建时拿到的是新外观对应的 representation（50ms，感知不到）。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                self?.version += 1
-            }
-        }
-    }
-
-    deinit {
-        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
-    }
-}
-
-/// 展开说明里「展开全部 / 收起」的状态。
-/// 这台机器只有 Command Line Tools，SwiftUI 的宏插件没有，`@State` 编不过，
-/// 所以跟 HoverBox 一样走一个小 ObservableObject，按 App id 记。
-final class NotesBox: ObservableObject {
-    static let shared = NotesBox()
-
-    /// 点过「展开全部」的行
-    @Published private(set) var expanded: Set<String> = []
-
-    func isExpanded(_ key: String) -> Bool { expanded.contains(key) }
-
-    func toggle(_ key: String) {
-        if expanded.contains(key) {
-            expanded.remove(key)
-        } else {
-            expanded.insert(key)
-        }
-    }
-
-    /// 行收起来时清干净：下次点开还是先看 8 行摘要
-    func forget(_ key: String) {
-        if expanded.contains(key) { expanded.remove(key) }
-    }
-}
-
-/// 每行说明文字的自然高度：只用来判断要不要给「展开全部」。
-/// 量到之后只通知**本行**重绘一次；不放进 NotesBox 单例（一发布会让所有行
-/// 重排，近百行滚动时能卡半秒），也不用 @State（本机缺 SwiftUI 宏插件，编不过）。
-final class RowMeasure: ObservableObject {
-    @Published private(set) var natural: CGFloat = 0
-
-    func set(_ h: CGFloat) {
-        // 同值不发布：量高只会触发一次重绘，不会来回抖成无限循环
-        if abs(natural - h) > 0.5 { natural = h }
-    }
-
-    /// List 会复用行视图：换了一个 App 就清掉上一个 App 的测量值
-    func reset() {
-        if natural != 0 { natural = 0 }
-    }
-}
-
-struct RowView: View {
-    let row: AppRow
-    let service: UpdateService
-    @ObservedObject var hover: HoverBox
-    /// 系统深浅色切换时强制行内图标重建（List 行复用会缓存住 Image）
-    @ObservedObject private var appearance = AppearanceSignal.shared
-    /// 「展开全部」的状态（见 NotesBox 的说明）
-    @ObservedObject private var notes = NotesBox.shared
-    /// 本行说明文字的自然高度：量到后只重绘这一行，用来决定要不要给「展开全部」
-    @StateObject private var measure = RowMeasure()
-    /// 这一行的锚点名字：整页的高亮条靠它找到这一行的窗口坐标
-    var anchorKey: String = ""
-    var ignored: Bool = false
-    /// 更新说明展开着没
-    var expanded: Bool = false
-    /// 行底要不要画分隔线（最后一行不画）
-    var showsDivider: Bool = false
-    var onToggle: () -> Void = {}
-    /// 把自己在列表里的位置报给 UIState，键盘 ↑↓ 按它排序（见 moveKeyRow）
-    var onFrame: (CGRect) -> Void = { _ in }
-
-    var body: some View {
-        rowContent
-    }
-
-    private var rowContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
-                // 左半：图标 + 名字 + 版本 + 空白。点这片 = 展开/收起更新说明。
-                // 这里用 onTapGesture 而不是 Button：Button 在 List 行里要建整套控件、
-                // 焦点和悬停跟踪，近百行滚动时每新露出一行都要付一遍，实测单这一项
-                // 就把滚动尖峰从 60ms 抬到 150ms。点击行为不变，无障碍用
-                // accessibilityAction 补回来，VoiceOver 照样能「按」这一行。
-                HStack(alignment: .center, spacing: 10) {
-                    Image(nsImage: row.app.icon.light)
-                        .id(appearance.version)   // 系统深浅色切换时强制重建，绕过 List 行复用缓存
-                        .frame(width: PanelMetrics.iconSide, height: PanelMetrics.iconSide)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        // 字重跟系统菜单一致：正文普通体，不额外加粗
-                        Text(row.app.name)
-                            .font(.body)
-                            .foregroundStyle(hover.on ? Color.white : Color.primary)
-                            .lineLimit(1)
-                        Text(row.subtitle)
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(hover.on ? Color.white.opacity(0.8) : Color.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { onToggle() }
-                // 直接给 label，不走 children: .combine：combine 每次构建都要
-                // 遍历合并子树，近百行滚动时每新露一行都付一遍
-                .accessibilityElement()
-                .accessibilityLabel("\(row.app.name)，\(row.subtitle)")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onToggle() }
-
-                // 右半：状态字 / 「更新」
-                if ignored {
-                    Text("已忽略")
-                        .font(.footnote)
-                        .foregroundStyle(hover.on ? AnyShapeStyle(Color.white.opacity(0.75)) : AnyShapeStyle(.tertiary))
-                        .contentShape(Rectangle())
-                        .onTapGesture { onToggle() }
-                } else if row.isUpdate {
-                    // 「更新」内部也已是点击手势（见 trailingContent），不再是 Button
-                    trailing
-                } else {
-                    // 已是最新 / 检测失败 / 无检测源：这几个只是字，点一下也能展开说明
-                    trailing
-                        .contentShape(Rectangle())
-                        .onTapGesture { onToggle() }
-                }
-            }
-            // 头部这一行自己留上下 3pt 呼吸，不靠外层的 .frame(minHeight:46) 居中。
-            // 原来收起时外层把 40pt 图标居中在 46pt 行里（图标离行顶 3pt），展开后
-            // 内容超过 46pt 就不再居中，图标直接贴到行顶 —— 蓝框没动、图标上移 3pt，
-            // 看着就是「展开简介后预选框离图标更近」。两种状态都显式留 3pt 就一致了。
-            .padding(.vertical, PanelMetrics.rowVerticalPadding)
-
-            // 更新说明：点开整块出现、收起整块消失，不做补间动画。
-            // List（NSTableView）的行高本来就是一帧到位，硬加逐帧长高反而跟
-            // 列表里其他即时交互（切页签、换行、展开全部）不统一。
-            // 收起的行不建这一块：说明文字（几百字、可选中）是整行最贵的东西，
-            // 近百行滚动时每露一行都排一遍字，正是「其他」页卡顿的来源。
-            if expanded {
-                notesBlock
-                    // 可选中只在真正显示时挂：这是行里最贵的部件
-                    .textSelection(.enabled)
-            }
-        }
-        // 左右必须一样宽：之前右边多留 10pt 是为了躲滚动条，结果图标离左边 20pt、
-        // 「更新」按钮离右边 23pt，看着就是歪的。外层的 8pt 已经够让滚动条错开了。
-        .padding(.horizontal, 4)
-        // 收起行给**固定**高度 46：List 背后是 NSTableView，行高固定时它能走
-        // 「统一行高」的快速虚拟化路径，不用为每个新露出的行测量内容高度；
-        // 之前用 minHeight，每行都要量一次，近百行滚动时就是那些 100ms+ 的尖峰。
-        // 展开的那一行仍然让它自己撑高（一次只有一行展开，量一次无所谓）。
-        .frame(height: expanded ? nil : PanelMetrics.rowHeight)
-        // 报位置给键盘 ↑↓ 排序（点简介时的自动滚动已删，不再用它判断要不要滚）。
-        // 高亮条用下面这个 AppKit 锚点定位，不依赖这里的 SwiftUI 坐标。
-        .background {
-            GeometryReader { g in
-                Color.clear
-                    .onChange(of: g.frame(in: .named("urList")), initial: true) { _, rect in
-                        onFrame(rect)
-                    }
-            }
-        }
-        // 给高亮条定位的是这个 AppKit 锚点：它报的是窗口坐标，不经过 SwiftUI 的
-        // 布局/滚动，行滚到哪它就在哪，不会被 List 的内边距带偏
-        .background {
-            RowAnchor(anchorKey: anchorKey, box: hover)
-        }
-        // 悬停的蓝底不画在行里，改成整页共用一块会滑动的（见 HoverBarView）：
-        // 行里只留展开说明的淡底。
-        .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .selectedContentBackgroundColor).opacity(0.12))
-                .opacity(expanded && !hover.on ? 1 : 0)
-                .padding(.vertical, 1)
-        }
-        .contentShape(Rectangle())
-        // 文字转白跟着高亮条同一条弹簧走，整行是一起「漫」过去的
-        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: hover.on)
-
-        // 行收起来之后，「展开全部」也回到折叠态：下次点开这一行还是先看 8 行摘要，
-        // 不会是上次留着的整段长文。顺带把量到的高度清掉，换个 App 复用这一行时重新量。
-        .onChange(of: expanded) { _, now in
-            if !now { notes.forget(row.app.id) }
-        }
-        // List 会复用行视图：换了一个 App 就必须清掉上一个 App 的测量值，
-        // 否则一颗只有三行说明的行会继承上一行的一千字高度，白给一个「展开全部」
-        .onChange(of: row.app.id) { _, _ in
-            notes.forget(row.app.id)
-            measure.reset()
-        }
-
-        // 分隔线：跟 App Store 的「最近更新」一致，从图标左边缘起、到内容右边缘止，
-        // 也就是和整行的内容区同宽，不是对齐到文字。
-        .overlay(alignment: .bottom) {
-            if showsDivider {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(height: 0.5)
-                    // 跟整行内容的左右内边距一致，两头一样齐
-                    .padding(.horizontal, 4)
-            }
-        }
-        .contentShape(Rectangle())
-        // 右键菜单不在这里挂：SwiftUI 的 .contextMenu 挂在 List 行上时，系统会给那一行
-        // 画一层通栏直角的高亮，和我们 12pt 圆角的行底叠在一起就多出一个方框。
-        // 菜单改由 RowMenuMonitor 用 AppKit 弹（见文件下方的实现）。
-    }
-
-    // MARK: - 展开后的更新说明
-
-    /// 更新说明常是「A • B • C」一长串，展开时按 • 断行，读起来才像一份说明
-    private var noteLines: [String] {
-        guard let notes = row.result?.notes else { return [] }
-        let bullet = notes.replacingOccurrences(of: "•", with: "\n• ")
-        let lines = bullet
-            .replacingOccurrences(of: "\r", with: "")
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && $0 != "•" }
-        return lines.isEmpty ? [notes] : lines
-    }
-
-    /// 折叠时露出多少说明：8 行。footnote 在 macOS 上一行约 16pt（字 12 + 行距），
-    /// 断行是按 • 分的段，段内还会自己折行，所以这里量的是「像素高度」不是「条数」。
-    private var notesPreviewHeight: CGFloat { 8 * 16 }
-
-    private var notesExpanded: Bool { notes.isExpanded(row.app.id) }
-
-    /// 自然高度超过预览高度才算「长说明」，要给它「展开全部」。
-    /// 高度记在本行自己的 RowMeasure 上：量到后只重绘这一行，
-    /// 不放全局字典、不发布给所有行，近百行滚动时才不会卡那 0.5s。
-    private var notesIsLong: Bool { measure.natural > notesPreviewHeight + 2 }
-
-    /// 说明本体：抽出来是为了能在它身上挂「先量高、再裁剪」的修饰符
-    @ViewBuilder
-    private var noteText: some View {
-        if noteLines.isEmpty {
-            Text("这个 App 的更新源没带更新说明")
-                .font(.footnote)
-                .foregroundStyle(hover.on ? AnyShapeStyle(Color.white.opacity(0.7)) : AnyShapeStyle(.tertiary))
-        } else {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(Array(noteLines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.footnote)
-                        .foregroundStyle(hover.on ? Color.white.opacity(0.85) : Color.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var notesBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            noteText
-                // 先量自然高度（量在裁剪之前）：只有没被压扁的时候才知道它到底多长。
-                // 量到后只通知本行重绘一次，「展开全部」按钮据此决定要不要出现
-                .background {
-                    GeometryReader { g in
-                        Color.clear
-                            .onChange(of: g.size.height, initial: true) { _, h in
-                                measure.set(h)
-                            }
-                    }
-                }
-                // 折叠态压到 8 行高。Permute 那种源给的是一千多字一整段、
-                // 既没有 • 也没有换行，不压一下展开就把整个列表顶出屏幕。
-                .frame(maxHeight: notesExpanded ? nil : notesPreviewHeight, alignment: .top)
-                .clipped()
-                // 折叠时底部淡出，别让最后一行被一刀切成半截字
-                .mask(alignment: .top) {
-                    if notesIsLong && !notesExpanded {
-                        LinearGradient(
-                            stops: [.init(color: .black, location: 0),
-                                    .init(color: .black, location: 1 - 20 / notesPreviewHeight),
-                                    .init(color: .clear, location: 1)],
-                            startPoint: .top, endPoint: .bottom)
-                    } else {
-                        Rectangle().fill(Color.black)
-                    }
-                }
-
-            if notesIsLong {
-                textButton(notesExpanded ? "收起" : "展开全部") {
-                    notes.toggle(row.app.id)
-                }
-            }
-
-            // 去处放最下面：先读这次更新了什么，再决定要不要点进去。
-            // 「在 Finder 中显示」去掉了：右键菜单里本来就有，不用占一行位置。
-            // 两个链接都没有的（检测失败这类）整行不画，否则会留一条空的间距。
-            // 往右缩进 8pt：这一行在行底，左边正是高亮条 12pt 圆角的位置，
-            // 贴着左边缘的话「打」字会被圆弧切掉一角。
-            if row.result?.downloadURL != nil || row.result?.homepage != nil {
-                HStack(spacing: 12) {
-                    if row.result?.downloadURL != nil {
-                        textButton("打开下载页") { service.openUpdate(for: row) }
-                    }
-                    if row.result?.homepage != nil {
-                        textButton("官网") { service.openSite(for: row) }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 8)
-            }
-        }
-        .padding(.top, 2)
-        // 底部留白：高亮条是照着整行画的，内容贴到边上线上的圆角就会切到字。
-        // 5pt 刚好让最后一行字（链接行）离高亮条底边的圆弧有一段距离。
-        .padding(.bottom, 5)
-    }
-
-    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.footnote)
-                // 悬停时整行是强调蓝，链接再用强调色就看不见了，转白字
-                .foregroundStyle(hover.on ? Color.white : Color.accentColor)
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// 状态字只有这一处定义：行尾的「已是最新版本」「检测失败」都走它
-    private func statusText(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            // 跟名字旁边那行版本号一样用系统的次要色：深色下是白、浅色下是黑，
-            // 不再写死半透明白（浅色面板上那行字几乎看不见）
-            .foregroundStyle(hover.on ? Color.white : Color.secondary)
-    }
-
-    /// 右侧这一列统一 82pt 宽、居中：「更新」「已是最新版本」「检测失败」的中线
-    /// 都压在搜索框的中线上，不会各行右对齐得参差不齐。
-    private var trailing: some View {
-        trailingContent
-            .frame(width: 82, alignment: .center)
-    }
-
-    @ViewBuilder
-    private var trailingContent: some View {
-        switch row.status {
-        case .updateAvailable:
-            // 照系统菜单的做法：右侧那一列（快捷键 / 取值）在未高亮时是「次要色」，
-            // 高亮后才提到纯白。次要色跟着明暗模式走，浅色面板下是黑、深色下是白。
-            // 用点击手势而不是 Button：Button 在 List 行里要建整套控件、焦点链、
-            // 悬停跟踪，近百行滚动时每新露出一行都要付一遍，这是滚动尖峰的大头。
-            // 这是个真操作（打开下载页），无障碍用 isButton + action 补回来。
-            Text("更新")
-                .font(.subheadline)
-                .foregroundStyle(hover.on ? Color.white : Color.secondary)
-                .padding(.vertical, 4.5)
-                .contentShape(Rectangle())
-                .onTapGesture { service.openUpdate(for: row) }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { service.openUpdate(for: row) }
-        case .upToDate:
-            // 行尾照旧写「已是最新版本」；页签里的分组标题不再重复这句话
-            statusText("已是最新版本")
-        case .failed:
-            // 图标在前、字在后。图标沿用之前那一版：9pt 三角、不额外偏移。
-            HStack(spacing: 4) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .imageScale(.small)
-                    .foregroundStyle(warnAmber)
-                statusText("检测失败")
-            }
-            // 为什么失败：副标题只放得下一句短的，完整原文（限流、超时…）放悬停提示
-        case .unknown:
-            Text("无检测源")
-                .font(.caption2)
-                .foregroundStyle(hover.on ? Color.white : Color.secondary)
-        }
-    }
-}
-
-/// 「关于」页的图标：跟设置行同一个尺寸和底色
-private struct AboutIcon: View {
-    let symbol: String
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.primary.opacity(0.75))
-            .frame(width: 20, height: 20)
-            .background(Circle().fill(Color.primary.opacity(0.05)))
-    }
-}
-
-/// 「关于」页的信息行：图标 + 标题 + 右侧只读值
-private struct AboutValueRow: View {
-    let symbol: String
-    let title: String
-    let value: String
-    var showDivider = true
-
-    var body: some View {
-        HStack(spacing: 9) {
-            AboutIcon(symbol: symbol)
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-            Spacer(minLength: 6)
-            Text(value)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .padding(.vertical, 7)
-        .overlay(alignment: .bottom) {
-            if showDivider { RowDivider() }
-        }
-    }
-}
-
-/// 「关于」页的操作行：图标 + 标题 + 右侧控件（检查更新 / 安装按钮）
-private struct AboutControlRow<Trailing: View>: View {
-    let symbol: String
-    let title: String
-    var showDivider = true
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack(spacing: 9) {
-            AboutIcon(symbol: symbol)
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-            Spacer(minLength: 6)
-            trailing()
-        }
-        .padding(.vertical, 7)
-        .overlay(alignment: .bottom) {
-            if showDivider { RowDivider() }
-        }
-    }
-}
-
-/// 「关于」页的反馈行：整行可点，右侧值 + 小箭头
-private struct AboutLinkRow: View {
-    let symbol: String
-    let title: String
-    var value: String? = nil
-    var showDivider = true
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                AboutIcon(symbol: symbol)
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                Spacer(minLength: 6)
-                if let value {
-                    Text(value)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 7)
-            .overlay(alignment: .bottom) {
-                if showDivider { RowDivider() }
-            }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct RowDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.08))
-            .frame(height: 0.5)
-            .padding(.leading, 29)
-    }
-}
-
-// MARK: - 行右键菜单（AppKit）
-
-/// 右键菜单的每个条目存一个闭包。NSMenuItem 的 target 是弱引用，
-/// 得有个对象在菜单弹出期间活着，闭包才不会丢。
-final class MenuHandler: NSObject {
-    private var actions: [() -> Void] = []
-
-    func reset() { actions.removeAll() }
-
-    func item(_ title: String, _ action: @escaping () -> Void) -> NSMenuItem {
-        actions.append(action)
-        let item = NSMenuItem(title: title, action: #selector(fire(_:)), keyEquivalent: "")
-        item.target = self
-        item.tag = actions.count - 1
-        return item
-    }
-
-    @objc private func fire(_ sender: NSMenuItem) {
-        guard actions.indices.contains(sender.tag) else { return }
-        actions[sender.tag]()
-    }
-}
-
-/// 自己接右键、自己弹 NSMenu。
-/// 不用 SwiftUI 的 .contextMenu，是因为它挂在 List 行上时，系统会给那一行再画一层
-/// 通栏直角的高亮块，和行底的 12pt 圆角叠在一起就多出一个方框。
-private struct RowMenuMonitor: NSViewRepresentable {
-    let active: () -> Bool
-    let hoveredRow: () -> AppRow?
-    let buildMenu: (AppRow, MenuHandler) -> NSMenu
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        context.coordinator.install(view: view, active: active,
-                                    hoveredRow: hoveredRow, buildMenu: buildMenu)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.update(view: nsView, active: active,
-                                   hoveredRow: hoveredRow, buildMenu: buildMenu)
-    }
-
-    final class Coordinator {
-        private weak var host: NSView?
-        private var active: () -> Bool = { false }
-        private var hoveredRow: () -> AppRow? = { nil }
-        private var buildMenu: (AppRow, MenuHandler) -> NSMenu = { _, _ in NSMenu() }
-        private let handler = MenuHandler()
-        private var monitor: Any?
-
-        func install(view: NSView, active: @escaping () -> Bool,
-                     hoveredRow: @escaping () -> AppRow?,
-                     buildMenu: @escaping (AppRow, MenuHandler) -> NSMenu) {
-            update(view: view, active: active, hoveredRow: hoveredRow, buildMenu: buildMenu)
-            guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
-                guard let self,
-                      self.active(),
-                      event.window?.isVisible == true,
-                      let host = self.host,
-                      let row = self.hoveredRow()
-                else { return event }
-                let menu = self.buildMenu(row, self.handler)
-                menu.popUp(positioning: nil,
-                           at: host.convert(event.locationInWindow, from: nil),
-                           in: host)
-                return nil
-            }
-        }
-
-        func update(view: NSView, active: @escaping () -> Bool,
-                    hoveredRow: @escaping () -> AppRow?,
-                    buildMenu: @escaping (AppRow, MenuHandler) -> NSMenu) {
-            host = view
-            self.active = active
-            self.hoveredRow = hoveredRow
-            self.buildMenu = buildMenu
-        }
-
-        deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-    }
-}
-

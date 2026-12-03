@@ -57,38 +57,38 @@ struct PanelSettingsView: View {
 
     private var notificationStatusText: String {
         switch notifier.authorization {
-        case .authorized: return "已允许"
-        case .provisional: return "已允许（安静提醒）"
-        case .denied: return "已在系统设置中关闭"
-        case .notDetermined: return "尚未询问"
-        @unknown default: return "状态未知"
+        case .authorized: return L("已允许")
+        case .provisional: return L("已允许（安静提醒）")
+        case .denied: return L("已在系统设置中关闭")
+        case .notDetermined: return L("尚未询问")
+        @unknown default: return L("状态未知")
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            section("检测") {
-                SettingRow(symbol: "timer", title: "扫描间隔") {
+            section(L("检测")) {
+                SettingRow(symbol: "timer", title: L("扫描间隔")) {
                     Picker("", selection: interval) {
-                        Text("每小时").tag(1.0)
-                        Text("每 6 小时").tag(6.0)
-                        Text("每 12 小时").tag(12.0)
-                        Text("每天").tag(24.0)
+                        Text(L("每小时")).tag(1.0)
+                        Text(L("每 6 小时")).tag(6.0)
+                        Text(L("每 12 小时")).tag(12.0)
+                        Text(L("每天")).tag(24.0)
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .controlSize(.small)
                     .frame(width: 104)
                 }
-                SettingRow(symbol: "testtube.2", title: "接收测试版") {
+                SettingRow(symbol: "testtube.2", title: L("接收测试版")) {
                     Toggle("", isOn: receiveBeta).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
             }
 
-            section("显示") {
+            section(L("显示")) {
                 // 外观放这一组第一行：都是「界面长什么样」的开关，
                 // 单开一组会让整页多出一屏、底下要滚，不值当。
-                SettingRow(symbol: "circle.lefthalf.filled", title: "外观") {
+                SettingRow(symbol: "circle.lefthalf.filled", title: L("外观")) {
                     Picker("", selection: appearance) {
                         ForEach(AppAppearance.allCases) { mode in
                             Text(mode.title).tag(mode)
@@ -99,34 +99,34 @@ struct PanelSettingsView: View {
                     .controlSize(.small)
                     .frame(width: 132)
                 }
-                SettingRow(symbol: "power", title: "登录时打开") {
+                SettingRow(symbol: "power", title: L("登录时打开")) {
                     Toggle("", isOn: openAtLogin).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
                 if launchAtLogin.requiresApproval || launchAtLogin.lastError != nil {
                     Text(launchAtLogin.lastError
-                         ?? "已加入登录项，但还要去「系统设置 → 通用 → 登录项」里允许一次。")
+                         ?? L("已加入登录项，但还要去「系统设置 → 通用 → 登录项」里允许一次。"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(launchAtLogin.lastError == nil ? Color.orange : Color.red)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 8)
                 }
-                SettingRow(symbol: "menubar.rectangle", title: "菜单栏显示数量") {
+                SettingRow(symbol: "menubar.rectangle", title: L("菜单栏显示数量")) {
                     Toggle("", isOn: showCount).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
-                SettingRow(symbol: "questionmark.circle", title: "隐藏无检测源的 App") {
+                SettingRow(symbol: "questionmark.circle", title: L("隐藏无检测源的 App")) {
                     Toggle("", isOn: hideUnknown).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
-                SettingRow(symbol: "exclamationmark.triangle", title: "隐藏检测失败的 App") {
+                SettingRow(symbol: "exclamationmark.triangle", title: L("隐藏检测失败的 App")) {
                     Toggle("", isOn: hideFailed).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
             }
 
-            section("通知") {
-                SettingRow(symbol: "bell", title: "有新版本时通知我") {
+            section(L("通知")) {
+                SettingRow(symbol: "bell", title: L("有新版本时通知我")) {
                     if notifier.authorization == .denied {
                         // 系统层关了通知，这时候给一个开关是骗人的：点了也变不成开、通知也发不出来。
                         // 直接给一条去系统设置的路，点一下就能到 Sentry 那一页。
-                        Button("去允许") { notifier.openSystemSettings() }
+                        Button(L("去允许")) { notifier.openSystemSettings() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     } else {
@@ -136,27 +136,27 @@ struct PanelSettingsView: View {
                             .controlSize(.mini)
                     }
                 }
-                SettingRow(symbol: "bell.badge", title: "系统通知") {
+                SettingRow(symbol: "bell.badge", title: L("系统通知")) {
                     HStack(spacing: 8) {
                         Text(notificationStatusText)
                             .font(.system(size: 12, weight: .medium))
-                        Button("打开设置…") { notifier.openSystemSettings() }
+                        Button(L("打开设置…")) { notifier.openSystemSettings() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
                 }
             }
 
-            section("数据") {
-                SettingRow(symbol: "eye.slash", title: "已忽略的 App") {
+            section(L("数据")) {
+                SettingRow(symbol: "eye.slash", title: L("已忽略的 App")) {
                     HStack(spacing: 8) {
-                        Text("\(ignoredCount) 个")
+                        Text(String(format: L("%d 个"), ignoredCount))
                             .font(.system(size: 12, weight: .medium))
                         ConfirmingButton(
-                            title: "恢复",
-                            dialogTitle: "恢复 \(ignoredCount) 个 App 的更新提醒？",
-                            confirmTitle: "恢复提醒",
-                            message: "这些 App 一旦有新版本，会重新出现在「可更新」里。",
+                            title: L("恢复"),
+                            dialogTitle: String(format: L("恢复 %d 个 App 的更新提醒？"), ignoredCount),
+                            confirmTitle: L("恢复提醒"),
+                            message: L("这些 App 一旦有新版本，会重新出现在「可更新」里。"),
                             isEnabled: ignoredCount > 0
                         ) {
                             service.unignoreAll()
@@ -283,7 +283,7 @@ struct ConfirmingButton: View {
             .disabled(!isEnabled)
             .confirmationDialog(dialogTitle, isPresented: $state.asking, titleVisibility: .visible) {
                 Button(confirmTitle) { action() }
-                Button("取消", role: .cancel) {}
+                Button(L("取消"), role: .cancel) {}
             } message: {
                 Text(message)
             }

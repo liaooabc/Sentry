@@ -218,6 +218,46 @@ func parseISO8601(_ s: String?) -> Date? {
 
 // MARK: - 网络
 
+/// 四张小名单的统一加载器：数据外置到 Resources/known-apps.json，改数据不用重编译。
+/// 内置兜底刻意保留——JSON 没编进包 / 手改坏了也不会让检测整条瘫掉（表小，成本几行）。
+/// 加载失败只回退到内置，绝不抛错给扫描流程。
+private enum KnownLists {
+    struct Table {
+        var appcasts: [String: String] = [:]
+        var appStore: [String: String] = [:]
+        var releaseNotes: [String: String] = [:]
+        var iosOnly: Set<String> = []
+    }
+
+    /// 懒加载且只加载一次。扫描时 12 路并发都会查表，static let 的线程安全由 Swift 保证。
+    static let current: Table = load()
+
+    private static func load() -> Table {
+        var t = Table()
+        // 内置兜底：跟 Resources/known-apps.json 保持一致。
+        t.appcasts = ["com.onmyway133.PastePal":
+            "https://raw.githubusercontent.com/onmyway133/archives/master/PastePal.xml"]
+        t.appStore = ["com.ideasoncanvas.mindnode": "preferred",
+                      "com.onmyway133.PastePal": "fallback"]
+        t.releaseNotes = ["com.algoriddim.djay-iphone-free":
+            "https://www.algoriddim.com/djay-pro-mac/releasenotes"]
+        t.iosOnly = ["com.kimen.aptvpro", "app.locallyai.Locally", "com.gingerlabs.Notability"]
+
+        guard let url = Bundle.main.url(forResource: "known-apps", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return t
+        }
+        // 逐张表独立解析：某一张格式坏了只影响那一张，其余仍用 JSON 的值。
+        // 键存在但类型不对时保留内置兜底；键存在且是空对象/空数组则是「故意清空」。
+        if let x = obj["appcasts"] as? [String: String] { t.appcasts = x }
+        if let x = obj["appStore"] as? [String: String] { t.appStore = x }
+        if let x = obj["masReleaseNotes"] as? [String: String] { t.releaseNotes = x }
+        if let x = obj["storeIOSOnlyBump"] as? [String] { t.iosOnly = Set(x) }
+        return t
+    }
+}
+
 /// Info.plist 里**没有** SUFeedURL、但确实用 Sparkle 的 App。
 /// 这类把 feed 写在代码里（PastePal 的 SparkleService 就是 `feedURLStringForUpdater:` 返回的），
 /// 包内翻不到地址，只能按 bundle id 钉一条官方 appcast。
@@ -228,15 +268,11 @@ enum KnownAppcasts {
     }
 
     /// 传 bundle id 而不是整个 App：测试不用为了查一张表去拼 InstalledApp
+    /// 数据来自 known-apps.json 的 appcasts；PastePal 那条为何是 archives 仓库的 feed、
+    /// 官网路径为何不能用，写在 JSON 的 _appcasts_why 里。
     static func feed(forBundleId bundleId: String?) -> String? {
-        switch bundleId {
-        case "com.onmyway133.PastePal":
-            // 作者自己发在 GitHub archives 仓库里的 appcast（标题 "PastePal Standalone"）。
-            // 官网 pastepal.app / onmyway133.github.io 的 appcast 路径都已失效。
-            return "https://raw.githubusercontent.com/onmyway133/archives/master/PastePal.xml"
-        default:
-            return nil
-        }
+        guard let bundleId else { return nil }
+        return KnownLists.current.appcasts[bundleId]
     }
 }
 
@@ -258,21 +294,54 @@ enum KnownAppStore {
         case fallback
     }
 
+    /// 值来自 known-apps.json 的 appStore：preferred / fallback。
+    /// MindNode 为何走商店优先、PastePal 为何只做兜底，见 JSON 的 _appStore_why。
     static func mode(forBundleId bundleId: String?) -> Mode? {
-        switch bundleId {
-        case "com.ideasoncanvas.mindnode":
-            // 商店记录是「一份通用 App」（features 带 iosUniversal），版本号就是 Mac 版的
-            // 2026.x，跟独立版完全一致。发布说明页要 6~8 秒、还常被并发扫描挤成超时，
-            // 商店这个请求几百毫秒就回。
-            return .preferred
-        case "com.onmyway133.PastePal":
-            // 商店 2.17.0 / 独立版 2.22.4：商店版落后，抢第一顺位就等于放弃真正的版本号。
-            // 但它的 appcast 挂在 raw.githubusercontent.com 上，国内时不时 TLS 失败，
-            // 那时候商店记录至少能说清「你装的是最新独立版」。
-            return .fallback
-        default:
-            return nil
+        guard let bundleId, let raw = KnownLists.current.appStore[bundleId] else { return nil }
+        switch raw {
+        case "preferred": return .preferred
+        case "fallback":  return .fallback
+        default:          return nil   // JSON 里写错的值不当成「有这条」
         }
+    }
+}
+
+/// 商店版 App 里极少数「官方发布说明和商店包共用同一套版本号」的特例。
+/// Apple 的 iTunes lookup 在大版本发布后可能滞后一天以上（djay Pro 6 实测：
+/// 官网已发 6.0，十个区的 lookup 和 App Store 网页还都停在 5.6.11）。
+/// 只有登记在这里的 App 才允许拿官网发布页交叉核对商店结果——
+/// QQ / WPS 那种商店号和官网号不是一套的，绝不能走这条路，否则全是误报。
+enum KnownMASReleaseNotes {
+    /// 地址来自 known-apps.json 的 masReleaseNotes；为什么只允许 djay 走
+    /// 官网交叉核对（iTunes 十区滞后），见 JSON 的 _masReleaseNotes_why。
+    static func page(for bundleId: String?) -> String? {
+        guard let bundleId else { return nil }
+        return KnownLists.current.releaseNotes[bundleId]
+    }
+}
+
+/// 商店的 iosUniversal「通用 App」里，iOS 和 Mac 实际并不同发的极少数 App。
+/// iTunes lookup 只给一份通用号，没法区分平台，直接拿 iOS 专属更新比 Mac 包必然误报。
+/// 这类按「已是最新」处理并给说明，宁可漏报也不挂假更新。
+/// 登记的都要满足：kind=software + features 含 iosUniversal，且那条更新说明是 iOS 设备专属
+///（APTV「适配 iPhone Duo」、Locally「Improved iPhone Duo support」）。
+enum KnownStoreIOSOnlyBump {
+    // 名单来自 known-apps.json 的 storeIOSOnlyBump；每条为何在表里
+    // （APTV / Locally / Notability 的 iOS 专属更新号），见 JSON 的 _storeIOSOnlyBump_why。
+    static func contains(_ bundleId: String?) -> Bool {
+        guard let bundleId else { return false }
+        return KnownLists.current.iosOnly.contains(bundleId)
+    }
+
+    /// 纯函数，回归测试可直接喂版本号：白名单内、且商店号确实比本机新才压下去。
+    static func shouldSuppress(bundleId: String?, latest: String, current: String) -> Bool {
+        contains(bundleId) && Ver.isNewer(latest, than: current)
+    }
+
+    /// 压下去时给一句中文说明即可。以前把商店那整段英文 releaseNotes 拼进去，
+    /// Locally / Notability 的说明能有好几行，观感太吵；原因一句话就说清了。
+    static func note(latest: String) -> String {
+        String(format: L("商店的 %@ 是 iOS 版先发、Mac 版未跟进，当前已是最新"), latest)
     }
 }
 
@@ -407,15 +476,15 @@ enum Net {
 
         var note: String {
             switch self {
-            case .timeout: return "更新源超时（\(Int(Net.requestTimeout)) 秒没有响应）"
-            case .transport: return "更新源连接失败（DNS 或 TLS 出错）"
-            case .status(let code): return "更新源返回 HTTP \(code)"
-            case .empty: return "更新源返回了空内容"
-            case .notAppcast: return "更新源跳到的是网页，不是 appcast（源地址可能已失效）"
-            case .notUpdateManifest: return "更新源跳到的是网页，不是 electron 更新清单（地址可能已失效）"
-            case .mismatchedVersion: return "更新源里的版本号跟本机不是一套编号"
-            case .noItems: return "更新源里没有可识别的版本条目"
-            case .incompatibleSystem: return "更新源里的版本要求比本机系统更高，暂时装不了"
+            case .timeout: return String(format: L("更新源超时（%d 秒没有响应）"), Int(Net.requestTimeout))
+            case .transport: return L("更新源连接失败（DNS 或 TLS 出错）")
+            case .status(let code): return String(format: L("更新源返回 HTTP %d"), code)
+            case .empty: return L("更新源返回了空内容")
+            case .notAppcast: return L("更新源跳到的是网页，不是 appcast（源地址可能已失效）")
+            case .notUpdateManifest: return L("更新源跳到的是网页，不是 electron 更新清单（地址可能已失效）")
+            case .mismatchedVersion: return L("更新源里的版本号跟本机不是一套编号")
+            case .noItems: return L("更新源里没有可识别的版本条目")
+            case .incompatibleSystem: return L("更新源里的版本要求比本机系统更高，暂时装不了")
             }
         }
     }
@@ -579,6 +648,11 @@ enum Cask {
     private static var mapLoaded = false
     private static var nameMap: [String: String] = [:]
     private static var bundleMap: [String: String] = [:]
+    /// 按 bundle id 明文排除的 App：名字跟 cask 撞了，但实际是另一条产品线。
+    /// 目前只有国行 Affinity（com.canva.affinity-cn）——cask affinity 跟的是国际版
+    /// （com.canva.affinity，升级包在 affinity-update.s3.amazonaws.com），两者版本各自走，
+    /// 拿国际版的号比国行版就会误报。宁可判「无检测源」，也别挂假更新。
+    private static var excludedBundles: Set<String> = []
 
     private struct Cached: Codable {
         var version: String
@@ -602,11 +676,14 @@ enum Cask {
         }
         nameMap = obj["apps"] as? [String: String] ?? [:]
         bundleMap = obj["bundles"] as? [String: String] ?? [:]
+        excludedBundles = Set(obj["exclude"] as? [String] ?? [])
     }
 
     /// 一个 App 对应哪个 cask：先按 .app 文件名，再按 bundle id
     static func token(for app: InstalledApp) -> (token: String, exact: Bool)? {
         loadMap()
+        // 明文排除优先：国行 Affinity 跟 cask affinity（国际版）同名不同线，别拿国际版号比。
+        if let bid = app.bundleId, excludedBundles.contains(bid) { return nil }
         // bundle id 最可靠（能排除同名不同 App），其次才按 .app 文件名
         if let bid = app.bundleId, let t = bundleMap[bid] { return (t, true) }
         let file = (app.path as NSString).lastPathComponent.lowercased()
@@ -721,12 +798,22 @@ enum Cask {
     }
 
     /// 变成检测结果；本机比库里还新时给一句解释（内测版/官网还没同步）
-    /// 16.114 对 16.114.26101123：多出来的那段是构建号，不是新版本
-    static func isBuildOnlyBump(_ latest: String, over current: String) -> Bool {
+    /// 16.114 对 16.114.26101123：多出来的那段是构建号，不是新版本。
+    ///
+    /// 原规则「尾段 >=6 位」只认 Office 那种日期构建号（26102031），
+    /// 漏掉了短构建号：元宝本机 2.95.1 / build 611，cask 记 2.95.1.611；
+    /// 剪映本机 11.9.2，cask 记 11.9.2.13615。两者都是最新版却挂假更新。
+    /// 新规则：尾段全数字，且（尾段就是本机 build，或尾段 >=4 位）。
+    /// 正常补丁版（1.14.4 → 1.14.5，尾段 1 位）不进这条，仍判为更新。
+    static func isBuildOnlyBump(_ latest: String, over current: String, build: String?) -> Bool {
         let l = latest.split(separator: ".").map(String.init)
         let c = current.split(separator: ".").map(String.init)
         guard l.count > c.count, Array(l.prefix(c.count)) == c else { return false }
-        return l.dropFirst(c.count).allSatisfy { $0.count >= 6 && $0.allSatisfy(\.isNumber) }
+        let tail = l.dropFirst(c.count)
+        guard tail.allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return false }
+        let joined = tail.joined()
+        if let build, !build.isEmpty, Ver.compare(joined, build) == .orderedSame { return true }
+        return joined.count >= 4
     }
 
     /// bundle id 的厂商前缀：com.topazlabs.Topaz-Video → com.topazlabs
@@ -754,7 +841,7 @@ enum Cask {
                                    url: entry.homepage ?? "https://formulae.brew.sh/cask/\(entry.token)",
                                    homepage: entry.homepage, note: nil)
         }
-        if isBuildOnlyBump(entry.version, over: app.version) {
+        if isBuildOnlyBump(entry.version, over: app.version, build: app.build) {
             return Checker.Outcome(status: .upToDate, latest: entry.version, url: entry.homepage, note: nil)
         }
         let newer = Ver.isNewer(entry.version, than: app.version)
@@ -798,7 +885,20 @@ enum Checker {
                                        allowBeta: allowBeta)
         let outcomes = [await cnOutcome, await usOutcome].compactMap { $0 }
 
-        if let best = pickBestAppStoreOutcome(outcomes) {
+        if var best = pickBestAppStoreOutcome(outcomes) {
+            // 白名单特例：官网发布说明和商店包共用同一套版本号，但 iTunes lookup
+            // 在大版本发布后会滞后（djay Pro 6 实测十区全旧）。官网确实更新才改判，
+            // 抓不到 / 解析不出就保留商店结果，绝不让官网把商店版带偏。
+            if let page = KnownMASReleaseNotes.page(for: bid),
+               let storeVersion = best.latest,
+               let html = await Net.text(page, timeout: 30),
+               let official = releaseNotesVersion(in: html),
+               Ver.isNewer(official, than: storeVersion) {
+                best = Checker.Outcome(status: .updateAvailable, latest: official,
+                                       url: best.url ?? page, homepage: best.homepage ?? page,
+                                       note: "App Store 接口还显示 \(storeVersion)，官网已发布 \(official)",
+                                       releaseDate: best.releaseDate, notes: best.notes)
+            }
             return CheckResult(bundleId: bid, status: best.status, latest: best.latest,
                                downloadURL: best.url, homepage: best.homepage, note: best.note,
                                source: "appstore", checkedAt: now,
@@ -814,9 +914,9 @@ enum Checker {
         let reason: String?
         if outcomes.isEmpty {
             // cn 和 us 两个都返回 nil：要么 iTunes lookup 真没这个 App（下架），要么网络全挂了
-            reason = "从 App Store 装的，但商店查不到这个 App（可能已下架，或 bundleId 不匹配）"
+            reason = L("从 App Store 装的，但商店查不到这个 App（可能已下架，或 bundleId 不匹配）")
         } else {
-            reason = "从 App Store 装的，但商店接口返回异常"
+            reason = L("从 App Store 装的，但商店接口返回异常")
         }
         return CheckResult(bundleId: bid, status: .unknown, latest: nil,
                            downloadURL: nil, note: reason, source: "manual",
@@ -839,6 +939,22 @@ enum Checker {
             }
         }
         return best
+    }
+
+    /// 从 djay 官网发布说明页取最新版本号。页面结构（2026-12-02 实测）：
+    ///   <li id="6.0" class="tw:mb-5 tw:releases tw:border-b ...">
+    ///     <div>December 01, 2026</div><h4>djay Pro 6.0</h4>
+    /// 取 releases 条目的 id，取其中最大的一个。拆成纯函数是为了回归测试能直接喂 HTML。
+    static func releaseNotesVersion(in html: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: #"<li id="([0-9][0-9.]*)"[^>]*releases"#)
+        else { return nil }
+        let ns = html as NSString
+        let found = re.matches(in: html, range: NSRange(location: 0, length: ns.length))
+        let versions = found.compactMap { m -> String? in
+            guard m.numberOfRanges > 1 else { return nil }
+            return ns.substring(with: m.range(at: 1))
+        }
+        return versions.max(by: { Ver.compare($0, $1) == .orderedAscending })
     }
 
     /// 商店之外的检测源：厂商规则 → Sparkle appcast → Homebrew Cask
@@ -878,7 +994,7 @@ enum Checker {
             }
             // 规则命中但这次没抓到：说明是网络/页面变动问题，不是“没有检测源”
             if let r = await storeFallback() { return r }
-            return failed("官网页面没抓到版本号")
+            return failed(L("官网页面没抓到版本号"))
         }
 
         // 2. Sparkle appcast：近 40 个 App 走这条路
@@ -1152,6 +1268,15 @@ enum Checker {
         //（Mac App Store 应用里显示的才是 Mac 版，二者经常差一个小版本）。
         var isIOSPrimaryRecord = !rec.isMacRecord
 
+        // 特例：APTV 这类 iosUniversal 的「通用 App」，iTunes 只给一份号，
+        // 但 iOS 和 Mac 并不同发——商店 1.5.13 是「适配 iPhone Duo」，Mac 版还停在 1.5.12。
+        // 拿它比 Mac 包就是假更新。压成「已是最新」并说明，别让用户白点一次更新。
+        if KnownStoreIOSOnlyBump.shouldSuppress(bundleId: bundleId, latest: latest, current: current) {
+            return Outcome(status: .upToDate, latest: current, url: page, homepage: seller,
+                           note: KnownStoreIOSOnlyBump.note(latest: latest),
+                           releaseDate: release)
+        }
+
         // Apple 自家 App（Pages / Numbers / Keynote、Final Cut、Logic 这些 Creator Studio）
         // 的 bundleId 跟 iOS 版是同一个，lookup 只会给 iOS 主记录 —— Final Cut 甚至返回 3.x。
         // 它们的 Mac 版在商店里是独立记录，按名字搜 macSoftware 就能拿到真正的 Mac 版本。
@@ -1241,7 +1366,7 @@ enum Checker {
         }
         if Ver.isNewer(latest, than: current) {
             return Outcome(status: .updateAvailable, latest: latest, url: best.page, homepage: best.seller,
-                           note: "版本号来自 App Store（这个包不是商店装的，商店版和独立版可能不同步）",
+                           note: L("版本号来自 App Store（这个包不是商店装的，商店版和独立版可能不同步）"),
                            releaseDate: best.release, notes: best.notes)
         }
         // 多数情况是这个：本机独立版比商店版还新，那商店就是「没有更新」，别报更新
@@ -1368,7 +1493,7 @@ enum Rules {
                 // 403/429 不是「这个 App 坏了」，是配额用完了：如实说，别让用户以为软件出问题
                 return Checker.Outcome(
                     status: .failed, latest: nil, url: downloadPage, homepage: downloadPage,
-                    note: "GitHub 接口限流（未登录时每小时 60 次，同一网络下多台 Mac 共用配额）；过一会儿再看，或把扫描间隔调长")
+                    note: L("GitHub 接口限流（未登录时每小时 60 次，同一网络下多台 Mac 共用配额）；过一会儿再看，或把扫描间隔调长"))
             }
             return nil   // 404（仓库没了）和其他状态码：沿用旧行为，当作抓不到
         case .success(let obj):
@@ -1429,10 +1554,10 @@ enum Rules {
         guard let re = try? NSRegularExpression(pattern: #"(\d{10})"#),
               let m = re.firstMatch(in: marker, range: NSRange(marker.startIndex..., in: marker)),
               let r = Range(m.range(at: 1), in: marker),
-              let ts = TimeInterval(marker[r]) else { return "新" }
+              let ts = TimeInterval(marker[r]) else { return L("新") }
         let f = DateFormatter()
         f.dateFormat = "M月d日"
-        return f.string(from: Date(timeIntervalSince1970: ts)) + "的包"
+        return f.string(from: Date(timeIntervalSince1970: ts)) + L("的包")
     }
 
     static let all: [VendorRule] = [
@@ -1443,7 +1568,7 @@ enum Rules {
             await officialPackage(app: app, previous: previous,
                                   shortLink: "https://ugapk.com/FJvCs",
                                   downloadPage: "https://www.coze.cn/",
-                                  name: "扣子")
+                                  name: L("扣子"))
         },
         // 酷家乐：官网下载页（activity/136）里的包是死的（页面上仍挂着 2023-11 的 12.3.13），
         // 最新包由页面背后的安装包接口返回，用它的 d.version 才算官方当前版本。
@@ -1525,7 +1650,7 @@ enum Rules {
                 // 页面没打开 / 改版了：如实说清楚，别用「官网页面没抓到版本号」这种
                 // 让人以为是 App 出问题的说法。下一次定时检查会重试。
                 return Checker.Outcome(status: .failed, latest: nil, url: page, homepage: page,
-                                       note: "MindNode 官网发布页没打开（这页偏慢，网络不稳时会这样）")
+                                       note: L("MindNode 官网发布页没打开（这页偏慢，网络不稳时会这样）"))
             }
             return verdict(app, latest: latest, url: page, allowBeta: allowBeta)
         }

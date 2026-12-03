@@ -42,7 +42,7 @@ final class OnboardingWindow: NSObject, NSWindowDelegate {
                           styleMask: [.titled, .closable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
-        window.title = "欢迎使用 Sentry"
+        window.title = L("欢迎使用 Sentry")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -115,11 +115,11 @@ private struct OnboardingView: View {
                 Spacer(minLength: 0)
 
                 if model.page > 0 {
-                    Button("上一步") { withAnimation(.easeInOut(duration: 0.18)) { model.back() } }
+                    Button(L("上一步")) { withAnimation(.easeInOut(duration: 0.18)) { model.back() } }
                         .buttonStyle(.bordered)
                         .controlSize(.large)
                 }
-                Button(model.isLast ? "开始使用" : "下一步") {
+                Button(model.isLast ? L("开始使用") : L("下一步")) {
                     if model.isLast {
                         onFinish()
                     } else {
@@ -156,18 +156,18 @@ private struct OnboardingView: View {
                 .font(.system(size: 26, weight: .semibold))
                 .padding(.top, 16)
 
-            Text("扫一眼菜单栏，就知道哪些 App 有新版本。")
+            Text(L("扫一眼菜单栏，就知道哪些 App 有新版本。"))
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .padding(.top, 6)
 
             VStack(spacing: 14) {
-                highlight("menubar.rectangle", "常驻菜单栏",
-                          "图标旁边的数字就是待更新数量，点一下弹出列表。")
-                highlight("clock.arrow.circlepath", "自动扫描",
-                          "启动后自动检查一遍，之后按设置里的间隔定时再看。")
-                highlight("cursorarrow", "右键就能处理",
-                          "忽略某个版本、恢复提醒，或直接打开下载页。")
+                highlight("menubar.rectangle", L("常驻菜单栏"),
+                          L("图标旁边的数字就是待更新数量，点一下弹出列表。"))
+                highlight("clock.arrow.circlepath", L("自动扫描"),
+                          L("启动后自动检查一遍，之后按设置里的间隔定时再看。"))
+                highlight("cursorarrow", L("右键就能处理"),
+                          L("忽略某个版本、恢复提醒，或直接打开下载页。"))
             }
             .padding(.top, 28)
 
@@ -182,16 +182,16 @@ private struct OnboardingView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
 
-            Text("三步用起来")
+            Text(L("三步用起来"))
                 .font(.system(size: 20, weight: .semibold))
 
             VStack(spacing: 20) {
-                step(1, "点图标打开列表",
-                     "左边「可更新」是有新版本的，右边「其他」都是最新的；顶栏搜索框随时能查。")
-                step(2, "点一行看更新说明",
-                     "展开能看到这个版本改了什么，也可以直接跳到下载页。")
-                step(3, "「扫描」随时重扫",
-                     "底部胶囊按钮立刻重扫一遍；扫描间隔、隐藏项都在齿轮设置里。")
+                step(1, L("点图标打开列表"),
+                     L("左边「可更新」是有新版本的，右边「其他」都是最新的；顶栏搜索框随时能查。"))
+                step(2, L("点一行看更新说明"),
+                     L("展开能看到这个版本改了什么，也可以直接跳到下载页。"))
+                step(3, L("「扫描」随时重扫"),
+                     L("底部胶囊按钮立刻重扫一遍；扫描间隔、隐藏项都在齿轮设置里。"))
             }
             .padding(.top, 30)
 
@@ -206,9 +206,9 @@ private struct OnboardingView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
 
-            Text("最后两件小事")
+            Text(L("最后两件小事"))
                 .font(.system(size: 20, weight: .semibold))
-            Text("都随时能在设置里改。")
+            Text(L("都随时能在设置里改。"))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.top, 6)
@@ -220,7 +220,7 @@ private struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("有新版本时通知我")
+                        Text(L("有新版本时通知我"))
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(notificationStatusText)
                             .font(.system(size: 11.5))
@@ -239,7 +239,7 @@ private struct OnboardingView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 22)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("登录时打开")
+                        Text(L("登录时打开"))
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(launchHint)
                             .font(.system(size: 11.5))
@@ -306,13 +306,13 @@ private struct OnboardingView: View {
     private var notificationControl: some View {
         switch notifier.authorization {
         case .notDetermined:
-            Button("允许通知") { notifier.requestPermission() }
+            Button(L("允许通知")) { notifier.requestPermission() }
                 .controlSize(.small)
         case .denied:
-            Button("打开设置…") { openNotificationSettings() }
+            Button(L("打开设置…")) { openNotificationSettings() }
                 .controlSize(.small)
         default:
-            Label("已开启", systemImage: "checkmark.circle.fill")
+            Label(L("已开启"), systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(.green)
                 .labelStyle(.titleAndIcon)
@@ -321,10 +321,10 @@ private struct OnboardingView: View {
 
     private var notificationStatusText: String {
         switch notifier.authorization {
-        case .notDetermined: return "还没有决定，点右边按钮授权"
-        case .denied: return "已在系统设置里关闭"
-        case .provisional: return "已静默授权"
-        default: return "已开启，有新版会弹横幅提醒"
+        case .notDetermined: return L("还没有决定，点右边按钮授权")
+        case .denied: return L("已在系统设置里关闭")
+        case .provisional: return L("已静默授权")
+        default: return L("已开启，有新版会弹横幅提醒")
         }
     }
 
@@ -336,9 +336,9 @@ private struct OnboardingView: View {
     private var launchHint: String {
         if let error = launchAtLogin.lastError { return error }
         if launchAtLogin.requiresApproval {
-            return "已加入登录项，还需在「系统设置 → 通用 → 登录项」里允许一次。"
+            return L("已加入登录项，还需在「系统设置 → 通用 → 登录项」里允许一次。")
         }
-        return "开机后在菜单栏待命，不用手动打开。"
+        return L("开机后在菜单栏待命，不用手动打开。")
     }
 
     private var launchHintColor: Color {

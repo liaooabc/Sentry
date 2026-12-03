@@ -7,17 +7,22 @@
 	<key>CFBundleExecutable</key>
 	<string>Sentry</string>
 	<key>CFBundleIconName</key>
-	<string>AppIcon37</string>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.hushixiong.sentry</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>Sentry</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.6.1</string>
+	<string>1.6.2</string>
 	<key>CFBundleVersion</key>
-	<string>71</string>
+	<string>72</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>

@@ -8,8 +8,8 @@ enum Ver {
         let pb = tokens(b)
         let n = max(pa.count, pb.count)
         for i in 0..<n {
-            let ta = i < pa.count ? pa[i] : .num(0)
-            let tb = i < pb.count ? pb[i] : .num(0)
+            let ta = i < pa.count ? pa[i] : .num("0")
+            let tb = i < pb.count ? pb[i] : .num("0")
             let r = cmp(ta, tb)
             if r != .orderedSame { return r }
         }
@@ -21,7 +21,9 @@ enum Ver {
     }
 
     private enum Tok {
-        case num(Int)
+        // 数字段存「去前导零的十进制串」，不存 Int：版本号里可能出现超长构建号，
+        // Int 解析失败后静默按 0 比会把新版本判成相同（甚至更旧）。字符串比没有位数上限。
+        case num(String)
         case txt(String)
     }
 
@@ -36,7 +38,19 @@ enum Ver {
 
         func flush() {
             guard !cur.isEmpty else { return }
-            out.append((curIsDigit ?? false) ? .num(Int(cur) ?? 0) : .txt(cur.lowercased()))
+            if curIsDigit ?? false {
+                // 只认 ASCII 0-9：全角数字等 isNumber 也为真，但没法当十进制比，
+                // 按文本段处理，避免两个不同写法被当成同一个数字。
+                let asciiDigits = cur.allSatisfy({ $0 >= "0" && $0 <= "9" })
+                if asciiDigits {
+                    let trimmed = cur.drop(while: { $0 == "0" })
+                    out.append(.num(trimmed.isEmpty ? "0" : String(trimmed)))
+                } else {
+                    out.append(.txt(cur.lowercased()))
+                }
+            } else {
+                out.append(.txt(cur.lowercased()))
+            }
             cur = ""
             curIsDigit = nil
         }
@@ -60,6 +74,8 @@ enum Ver {
         switch (a, b) {
         case let (.num(x), .num(y)):
             if x == y { return .orderedSame }
+            // 去前导零后：位数多的一定大；位数相同再按字典序比，等价于数值比较。
+            if x.count != y.count { return x.count < y.count ? .orderedAscending : .orderedDescending }
             return x < y ? .orderedAscending : .orderedDescending
         case let (.txt(x), .txt(y)):
             if x == y { return .orderedSame }

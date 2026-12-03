@@ -82,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
+        // 语言固定跟随系统：清掉早期手动切换留下的残留值，再按当前系统语言建菜单
+        Localization.discardLegacyLanguageOverride()
         buildMainMenu()
         buildPanel()
 
@@ -314,13 +316,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let settings = NSMenuItem(title: "设置…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        let settings = NSMenuItem(title: L("设置…"), action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         appMenu.addItem(settings)
-        let close = NSMenuItem(title: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let close = NSMenuItem(title: L("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(close)
         appMenu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出 Sentry", action: #selector(quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L("退出 Sentry"), action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self
         appMenu.addItem(quit)
         appItem.submenu = appMenu
@@ -329,27 +331,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 编辑菜单：文本编辑快捷键必须有菜单项挂载，否则 LSUIElement 应用里
         // ⌘C / ⌘V / ⌘A 在搜索框里全部失效。target 留空，走响应链找第一响应者。
         let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        let editMenu = NSMenu(title: L("编辑"))
+        editMenu.addItem(withTitle: L("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = NSMenuItem(title: L("重做"), action: Selector(("redo:")), keyEquivalent: "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redo)
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "删除", action: NSSelectorFromString("delete:"), keyEquivalent: "")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L("拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L("删除"), action: NSSelectorFromString("delete:"), keyEquivalent: "")
+        editMenu.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
-        let find = NSMenuItem(title: "搜索", action: #selector(focusSearch), keyEquivalent: "f")
+        let find = NSMenuItem(title: L("搜索"), action: #selector(focusSearch), keyEquivalent: "f")
         find.target = self
         editMenu.addItem(find)
         editItem.submenu = editMenu
         main.addItem(editItem)
 
         let viewItem = NSMenuItem()
-        let viewMenu = NSMenu(title: "显示")
-        let rescanItem = NSMenuItem(title: "重新扫描", action: #selector(rescanFromMenu), keyEquivalent: "r")
+        let viewMenu = NSMenu(title: L("显示"))
+        let rescanItem = NSMenuItem(title: L("重新扫描"), action: #selector(rescanFromMenu), keyEquivalent: "r")
         rescanItem.target = self
         viewMenu.addItem(rescanItem)
         viewItem.submenu = viewMenu
@@ -611,6 +613,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         //
         // 尺寸：SVG 的外框是 22，环只占 19.6/22。按 22pt 画出来环外沿约 19.6pt，
         // 比 23pt 时（外沿 20.5pt）小一点点，仍不超过菜单栏高度。
+        // 别改成 18：早期自绘版用 18pt 框（环 17.4pt）看着一样，但 asset 这套几何
+        // 按 18 画出来环会明显小一圈（开发笔记「怎么用」段标过）。要调大往 23 走，别往 18 走。
         let assetSide: CGFloat = 22
         let name: String
         switch part {

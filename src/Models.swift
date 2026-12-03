@@ -59,7 +59,7 @@ struct CheckResult: Identifiable, Codable, Equatable {
     var note: String?
     var source: String?     // sparkle / appstore / vendor / manual
     var checkedAt: Date
-    var releaseDate: Date?  // 新版本的发布/更新时间，用来证明"哪个更新"
+    var releaseDate: Date?  // 新版本的发布/更新时间，用来证明L("哪个更新")
     var notes: String?      // 更新详情（从更新源里抓的第一段）
     /// 官网安装包指纹（文件名的构建时间戳）。官网只放安装包、不写版本号的 App
     /// （扣子桌面端）用它判断「官网的包换了没」，因为压根没有版本号可比。
@@ -81,9 +81,9 @@ enum SortMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .name: return "名称"
-        case .recent: return "最近使用"
-        case .installed: return "安装时间"
+        case .name: return L("名称")
+        case .recent: return L("最近使用")
+        case .installed: return L("安装时间")
         }
     }
 }
@@ -100,9 +100,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     /// 三段等宽也放得下（364 的面板里这一行本来就窄）。
     var title: String {
         switch self {
-        case .system: return "自动"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return L("自动")
+        case .light: return L("浅色")
+        case .dark: return L("深色")
         }
     }
 
@@ -199,21 +199,21 @@ struct AppRow: Identifiable {
         switch status {
         case .updateAvailable:
             // 官网只放安装包、没有版本号的那种：只能告诉你「官网换包了」
-            guard let latest else { return "\(app.version)　·　官网有新安装包" }
+            guard let latest else { return String(format: L("%@　·　官网有新安装包"), app.version) }
             // 副标题只留「本机版本 → 新版本」，不再追加发布日期
             return "\(app.version)  →  \(latest)"
         case .upToDate:
             if let n = result?.note, n.hasPrefix("手动确认") {
-                return "\(app.version)　已确认最新（商店 \(latest ?? "?"))"
+                return String(format: L("%@　已确认最新（商店 %@）"), app.version, latest ?? "?")
             }
             // 更新源里只有测试版时不提示更新，但得让用户知道为什么（不然会以为漏了）
             if result?.note?.hasPrefix("只跟正式版比") == true {
-                return "\(app.version)　·　只有测试版更新"
+                return String(format: L("%@　·　只有测试版更新"), app.version)
             }
             // 官网页面比本机旧（酷家乐那种页面常年不更新）：把官网看到的写出来，
             // 免得用户以为「加了官网源怎么还是老样子」
             if result?.note?.hasPrefix("官方源当前是") == true, let latest {
-                return "\(app.version)　·　官网页面还是 \(latest)"
+                return String(format: L("%@　·　官网页面还是 %@"), app.version, latest)
             }
             return app.version
         case .failed:

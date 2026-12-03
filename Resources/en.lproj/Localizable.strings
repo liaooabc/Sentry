@@ -1,0 +1,221 @@
+/* Sentry English localization. Key = original Chinese source string. */
+
+/* ===== Checkers: source errors ===== */
+"更新源连接失败（DNS 或 TLS 出错）" = "Source unreachable (DNS or TLS error)";
+"更新源返回了空内容" = "Source returned empty content";
+"更新源跳到的是网页，不是 appcast（源地址可能已失效）" = "Source redirects to a web page, not an appcast (the URL may be outdated)";
+"更新源跳到的是网页，不是 electron 更新清单（地址可能已失效）" = "Source redirects to a web page, not an Electron update feed (the URL may be outdated)";
+"更新源里的版本号跟本机不是一套编号" = "Version scheme in the source doesn't match the installed app";
+"更新源里没有可识别的版本条目" = "No recognizable version entry in the source";
+"更新源里的版本要求比本机系统更高，暂时装不了" = "Latest version requires a newer macOS than this Mac";
+"从 App Store 装的，但商店查不到这个 App（可能已下架，或 bundleId 不匹配）" = "Installed from the App Store, but the store has no record of it (delisted, or bundle ID mismatch)";
+"从 App Store 装的，但商店接口返回异常" = "Installed from the App Store, but the store returned an error";
+"官网页面没抓到版本号" = "Couldn't find a version number on the official site";
+"版本号来自 App Store（这个包不是商店装的，商店版和独立版可能不同步）" = "Version from the App Store (this copy wasn't installed from the store; store and standalone builds may differ)";
+"GitHub 接口限流（未登录时每小时 60 次，同一网络下多台 Mac 共用配额）；过一会儿再看，或把扫描间隔调长" = "GitHub API rate limit (60/hour without sign-in, shared by all Macs on this network). Try again later or increase the scan interval";
+"MindNode 官网发布页没打开（这页偏慢，网络不稳时会这样）" = "Couldn't open MindNode's release notes page (it's slow and may fail on an unstable connection)";
+"只跟正式版比：版本库里现在记的是测试版（%@）" = "Stable builds only: the version list currently shows a prerelease (%@)";
+"社区版本库记录的是 %@，你装的更新（可能是内测版）" = "The community list says %@; your installed copy is newer (possibly a beta)";
+"App Store 接口还显示 %@，官网已发布 %@" = "App Store still shows %@, but the official site has released %@";
+"商店接口只提供它 iOS 版的版本号（%@），Mac 版请对照 App Store 应用内的页面" = "The store only reports its iOS version (%@); check the app's page in the Mac App Store";
+"商店版本是 %@，但本机包内标注 %@：开发者没同步 Mac 包的版本号，App Store 也认为已是最新" = "Store says %@ but this build is marked %@: the developer hasn't synced the Mac build number, and the App Store also considers it up to date";
+"只跟正式版比：商店里最新的是测试版（%@）" = "Stable builds only: the store's latest is a prerelease (%@)";
+"商店接口给的是 %@，本机包标注 %@：这类通用 App 商店返回的是 iOS 版本号，跟 Mac 包没法比，先按已是最新算" = "Store reports %@, this build is marked %@: for this kind of universal app the store returns the iOS version, which can't be compared to the Mac build, so treating it as up to date";
+"App Store 上的是 %@，本机独立版 %@ 更新（商店版发版通常慢一些）" = "App Store has %@, but your standalone copy %@ is newer (store releases usually lag)";
+"官方源当前是 %@，你装的版本更高（可能是内测版）" = "Official source says %@; your installed version is newer (possibly a beta)";
+"已记下官网当前的安装包（%@）；官网换包了会提醒你" = "Noted the current installer on the official site (%@); you'll be alerted when it changes";
+"官网有新的安装包（%@），本机已经更新过了" = "New installer on the official site (%@), but this Mac is already updated";
+"%@ 官网不写版本号，按安装包变化提醒：官网已经有 %@ 的新包" = "%@ doesn't publish a version number, so updates are tracked by installer changes: a new build %@ is available";
+"商店的 %@ 是 iOS 版先发、Mac 版未跟进，当前已是最新" = "Store version %@ is an iOS-only release not yet shipped for Mac; you're up to date";
+"更新源超时（%d 秒没有响应）" = "Source timed out (no response for %d seconds)";
+"更新源返回 HTTP %d" = "Source returned HTTP %d";
+
+/* ===== Models: row subtitles ===== */
+"哪个更新" = "What's new";
+"名称" = "Name";
+"最近使用" = "Recently used";
+"安装时间" = "Date installed";
+"自动" = "Automatic";
+"浅色" = "Light";
+"深色" = "Dark";
+"%@　·　官网有新安装包" = "%@　·　New installer on official site";
+"%@　已确认最新（商店 %@）" = "%@　Confirmed up to date (store: %@)";
+"%@　·　只有测试版更新" = "%@　·　Prerelease update only";
+"%@　·　官网页面还是 %@" = "%@　·　Official site still shows %@";
+
+/* ===== Onboarding ===== */
+"欢迎使用 Sentry" = "Welcome to Sentry";
+"上一步" = "Back";
+"开始使用" = "Get Started";
+"下一步" = "Next";
+"扫一眼菜单栏，就知道哪些 App 有新版本。" = "One glance at the menu bar tells you which apps have updates.";
+"常驻菜单栏" = "Always in the menu bar";
+"图标旁边的数字就是待更新数量，点一下弹出列表。" = "The number beside the icon is how many updates are waiting. Click it to see the list.";
+"重新扫描" = "Rescan";
+"自动扫描" = "Automatic scanning";
+"启动后自动检查一遍，之后按设置里的间隔定时再看。" = "Checks once at launch, then at the interval you set.";
+"右键就能处理" = "Right-click to manage";
+"忽略某个版本、恢复提醒，或直接打开下载页。" = "Ignore a version, restore reminders, or open the download page.";
+"三步用起来" = "Three steps to get going";
+"点图标打开列表" = "Click the icon to open the list";
+"左边「可更新」是有新版本的，右边「其他」都是最新的；顶栏搜索框随时能查。" = "Updates on the left, Up to date on the right. Use the search box up top anytime.";
+"点一行看更新说明" = "Click a row for release notes";
+"展开能看到这个版本改了什么，也可以直接跳到下载页。" = "Expand to see what changed, or jump straight to the download page.";
+"「扫描」随时重扫" = "Rescan anytime";
+"底部胶囊按钮立刻重扫一遍；扫描间隔、隐藏项都在齿轮设置里。" = "The capsule button at the bottom rescans instantly. Intervals and hidden items are in Settings.";
+"最后两件小事" = "Two last things";
+"都随时能在设置里改。" = "Both can be changed anytime in Settings.";
+"有新版本时通知我" = "Notify me about updates";
+"登录时打开" = "Open at login";
+"允许通知" = "Allow notifications";
+"打开设置…" = "Open Settings…";
+"已开启" = "On";
+"还没有决定，点右边按钮授权" = "Not decided yet — click the button to allow";
+"已在系统设置里关闭" = "Turned off in System Settings";
+"已静默授权" = "Silently authorized";
+"已开启，有新版会弹横幅提醒" = "On — you'll get a banner when an update is available";
+"已加入登录项，还需在「系统设置 → 通用 → 登录项」里允许一次。" = "Added to Login Items — please allow it once in System Settings → General → Login Items.";
+"开机后在菜单栏待命，不用手动打开。" = "Ready in the menu bar after startup, no manual launch needed.";
+
+/* ===== SelfUpdate ===== */
+"GitHub 接口被限流，稍后再试" = "GitHub API rate limited — try again later";
+"检查失败（HTTP %d）" = "Check failed (HTTP %d)";
+"检查失败（拿不到发布信息）" = "Check failed (couldn't get release info)";
+"这个 App 是从 DMG 里直接运行的，没法自动替换。请先把它拖进「应用程序」再试。" = "This app is running straight from a DMG and can't be replaced automatically. Move it into Applications first.";
+"没有权限写入 %@。请把 App 拖进「应用程序」文件夹，或手动下载安装。" = "No permission to write to %@. Move the app into Applications, or install manually.";
+"下载的 DMG 里没有找到 App，可能下载到了错误的文件。" = "No app found inside the downloaded DMG — the wrong file may have been downloaded.";
+"下载的 App 不是 Sentry（bundle id 对不上），已中止。" = "The downloaded app isn't Sentry (bundle ID mismatch). Aborted.";
+"下载的 App 不是 Sentry（bundle id 对不上），已中止" = "The downloaded app isn't Sentry (bundle ID mismatch). Aborted.";
+"旧版备份.app" = "Old backup.app";
+"算不出安装包的哈希，已中止。" = "Couldn't compute the installer checksum. Aborted.";
+"安装包校验和对不上（可能下载损坏或被替换），已中止。" = "Installer checksum mismatch (download may be corrupt or replaced). Aborted.";
+"下载的 App 没通过签名校验，已中止。（%@）" = "The downloaded app failed signature verification. Aborted. (%@)";
+"下载地址不正确" = "Invalid download URL";
+"下载下来的文件太小，可能不是安装包" = "Downloaded file is too small — it may not be an installer";
+"%@ 出错（%d）：%@" = "%@ failed (%d): %@";
+"下载到的是 %@，不是 %@，已中止。" = "Downloaded %@ instead of %@. Aborted.";
+"更新没有装成功" = "Update didn't install";
+"好" = "OK";
+"现在下载并安装 %@？" = "Download and install %@ now?";
+"会下载安装包、替换当前 App，然后自动重新打开。" = "This downloads the installer, replaces the app, then reopens it automatically.";
+"安装 %@" = "Install %@";
+
+/* ===== Uninstaller ===== */
+"卸载「%@」？" = "Uninstall \"%@\"?";
+"卸载" = "Uninstall";
+"取消" = "Cancel";
+"%@\n\n没有找到残留文件。" = "%@\n\nNo leftover files found.";
+"%@\n\n下面这些残留会一起移到废纸篓（之后可以从废纸篓恢复）：" = "%@\n\nThe following leftovers will also move to Trash (you can restore them later):";
+"（可能是同开发者的多个 App 共用）" = "(may be shared by several apps from the same developer)";
+"已卸载「%@」" = "Uninstalled \"%@\"";
+"App 和勾选的残留都已移到废纸篓。" = "The app and selected leftovers were moved to Trash.";
+"「%@」没有完全删干净" = "\"%@\" wasn't fully removed";
+
+/* ===== LaunchAtLogin ===== */
+"请先把「Sentry」拖进「应用程序」文件夹，再打开这个开关。" = "Move Sentry into Applications before turning this on.";
+"请先把「Sentry」放到「应用程序」文件夹（现在在 %@）。" = "Please move Sentry into Applications (it's currently in %@).";
+"无法更改登录项，请到「系统设置 → 通用 → 登录项」里手动处理。" = "Couldn't change login items. Please do it manually in System Settings → General → Login Items.";
+
+/* ===== Service: notifications ===== */
+"手动确认：官网这个安装包已经是最新的，下次换包再提醒" = "Manually marked current: this installer is already the latest; you'll be alerted when it changes";
+"手动确认：商店版本 %@，本机包标注 %@，App Store 也认为已最新" = "Manually marked current: store has %@, this build is marked %@, and the App Store also considers it up to date";
+"%@ 等 %d 个" = "%@ and %d others";
+"%d 个 App 有新版本" = "%d apps have updates";
+
+/* ===== SettingsView ===== */
+"已允许" = "Allowed";
+"已允许（安静提醒）" = "Allowed (quiet notifications)";
+"已在系统设置中关闭" = "Turned off in System Settings";
+"尚未询问" = "Not asked yet";
+"状态未知" = "Unknown";
+"检测" = "Scanning";
+"扫描间隔" = "Scan interval";
+"每小时" = "Hourly";
+"每 6 小时" = "Every 6 hours";
+"每 12 小时" = "Every 12 hours";
+"每天" = "Daily";
+"接收测试版" = "Include prereleases";
+"显示" = "Display";
+"外观" = "Appearance";
+"语言" = "Language";
+"版本 %@" = "Version %@";
+"已加入登录项，但还要去「系统设置 → 通用 → 登录项」里允许一次。" = "Added to Login Items — please allow it once in System Settings → General → Login Items.";
+"菜单栏显示数量" = "Show count in menu bar";
+"隐藏无检测源的 App" = "Hide apps without a source";
+"隐藏检测失败的 App" = "Hide apps that failed to check";
+"通知" = "Notifications";
+"去允许" = "Allow";
+"系统通知" = "System notifications";
+"数据" = "Data";
+"已忽略的 App" = "Ignored apps";
+"%d 个" = "%d apps";
+"恢复" = "Restore";
+"恢复 %d 个 App 的更新提醒？" = "Restore update reminders for %d apps?";
+"恢复提醒" = "Restore reminders";
+"这些 App 一旦有新版本，会重新出现在「可更新」里。" = "When these apps get an update, they'll appear under Updates again.";
+
+/* ===== ContentView: groups & actions ===== */
+"可更新" = "Updates";
+"已是最新" = "Up to date";
+"无检测源" = "No source";
+"检测失败" = "Check failed";
+"已忽略" = "Ignored";
+"搜不到" = "No matches";
+"占位" = "Placeholder";
+"有新版就提醒你，数据只存在本机。" = "Get notified about updates. All data stays on this Mac.";
+"信息" = "Info";
+"当前版本" = "Current version";
+"发布说明" = "Release notes";
+"检查更新" = "Check for Updates";
+"系统" = "System";
+"更新并重启" = "Update and Restart";
+"下载" = "Download";
+"反馈" = "Feedback";
+"邮件反馈" = "Send Feedback by Email";
+"在浏览器打开" = "Open in Browser";
+"返回" = "Back";
+"© 2026 Sentry · 保留所有权利" = "© 2026 Sentry · All rights reserved";
+"Sentry 反馈（版本 %@）" = "Sentry Feedback (version %@)";
+"\n\n\n——\n版本：%@\nmacOS：%@" = "\n\n\n——\nVersion: %@\nmacOS: %@";
+"可更新 %d" = "Updates %d";
+"其他 %d" = "Other %d";
+"最近搜索" = "Recent searches";
+"清除" = "Clear";
+"无更新" = "No updates";
+"没有匹配的 App" = "No matching apps";
+"所有 App 均为最新版本。" = "All apps are up to date.";
+"换个关键词试试" = "Try a different keyword";
+"打开" = "Open";
+"在访达中显示" = "Show in Finder";
+"忽略更新" = "Ignore update";
+"提醒更新" = "Restore reminder";
+"忽略" = "Ignore";
+"%@，%d 个" = "%@, %d apps";
+"降低动态效果" = "Reduce motion";
+"搜索" = "Search";
+"这个 App 的更新源没带更新说明" = "This app's update source has no release notes";
+"收起" = "Collapse";
+"展开全部" = "Show all";
+"打开下载页" = "Open Download Page";
+"官网" = "Official site";
+"更新" = "Update";
+"已是最新版本" = "You're up to date";
+
+/* ===== main.swift: menu ===== */
+"设置…" = "Settings…";
+"关闭窗口" = "Close Window";
+"退出 Sentry" = "Quit Sentry";
+"编辑" = "Edit";
+"撤销" = "Undo";
+"重做" = "Redo";
+"剪切" = "Cut";
+"拷贝" = "Copy";
+"粘贴" = "Paste";
+"删除" = "Delete";
+"全选" = "Select All";
+
+/* ===== Checkers: installer markers (display only) ===== */
+"新" = "New";
+"M月d日" = "MMM d";
+"的包" = " build";
+"扣子" = "Doubao";

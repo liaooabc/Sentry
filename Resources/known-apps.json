@@ -1,0 +1,43 @@
+{
+  "_readme": [
+    "Sentry 白名单：改这个文件不用重新编译 App，下次启动生效。",
+    "四张表都是 bundle id → 值。删掉某个键就是禁用那条，不会退回内置值。",
+    "整张表写成非对象（比如字符串）才算格式错，才会用代码里的内置兜底。",
+    "_ 开头的字段都是注释，程序不读，只给你看为什么这么定。"
+  ],
+
+  "appcasts": {
+    "com.onmyway133.PastePal": "https://raw.githubusercontent.com/onmyway133/archives/master/PastePal.xml"
+  },
+  "_appcasts_why": {
+    "com.onmyway133.PastePal": "作者自己发在 GitHub archives 仓库的 appcast（标题 PastePal Standalone）；官网 pastepal.app / onmyway133.github.io 的路径都已失效。Info.plist 里没有 SUFeedURL，包内翻不到，只能钉这条。"
+  },
+
+  "appStore": {
+    "com.ideasoncanvas.mindnode": "preferred",
+    "com.onmyway133.PastePal": "fallback"
+  },
+  "_appStore_why": {
+    "com.ideasoncanvas.mindnode": "商店记录是 iosUniversal 通用 App，版本号就是 Mac 版 2026.x；官网发布说明页要 6~8 秒还常被并发挤成超时，商店几百毫秒就回，所以商店优先。",
+    "com.onmyway133.PastePal": "商店 2.17.0 / 独立版 2.22.4，商店落后，抢第一顺位就等于放弃真正的版本号；但 appcast 挂在 raw.githubusercontent.com 上国内时不时 TLS 失败，那时商店记录至少能说清装的是最新独立版，所以只做兜底。"
+  },
+
+  "masReleaseNotes": {
+    "com.algoriddim.djay-iphone-free": "https://www.algoriddim.com/djay-pro-mac/releasenotes"
+  },
+  "_masReleaseNotes_why": {
+    "com.algoriddim.djay-iphone-free": "djay Pro 6 官网已发 6.0，iTunes lookup 十个区全还停在 5.6.11（2026-12-02 实测滞后一天以上）。只有登记在这里的 App 才允许拿官网发布页交叉核对；QQ / WPS 那种商店号和官网号不是一套的，绝不能加进来。"
+  },
+
+  "storeIOSOnlyBump": [
+    "com.kimen.aptvpro",
+    "app.locallyai.Locally",
+    "com.gingerlabs.Notability"
+  ],
+  "_storeIOSOnlyBump_why": {
+    "com.kimen.aptvpro": "商店 1.5.13 是「适配 iPhone Duo」，Mac 版停在 1.5.12。",
+    "app.locallyai.Locally": "商店 1.67.0 是 iPhone Duo 等 iOS 更新，Mac 版停在 1.65.0。",
+    "com.gingerlabs.Notability": "商店 16.15.1 是 iOS 先发，Mac 商店仍是 16.15。"
+  },
+  "_storeIOSOnlyBump_rule": "登记的都要满足：kind=software + features 含 iosUniversal，且那条更新说明是 iOS 设备专属。拿 iOS 专属更新比 Mac 包必然误报，宁可漏报也不挂假更新。"
+}

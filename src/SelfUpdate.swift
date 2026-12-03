@@ -23,7 +23,7 @@ final class SelfUpdater: ObservableObject {
     static let repo = "liaooabc/Sentry"
     /// 改名前的旧 bundle id。允许旧用户从「更新雷达」直接更新到 Sentry，
     /// 校验时不因 bundle id 变了而拒绝。
-    static let legacyBundleIDs: Set<String> = ["com.hushixiong.updateradar"]
+    nonisolated static let legacyBundleIDs: Set<String> = ["com.hushixiong.updateradar"]
 
     @Published private(set) var phase: Phase = .idle
     private var lastChecked: Date?
@@ -44,6 +44,13 @@ final class SelfUpdater: ObservableObject {
 
     /// 启动时、以及每 24 小时一次：距上次检查不到一天就不打扰
     func checkIfStale() {
+        // 断电残局兜底：脚本被强杀时它自己的自愈没机会跑，
+        // 这里在主程序启动时再扫一次（主包缺失 + 备份在才动）。
+        if UpdateRecovery.restore(appPath: Bundle.main.bundlePath,
+                                  updateDir: SentrySupportDir.appendingPathComponent("Update", isDirectory: true)) {
+            // 恢复的是旧包，版本检查按本机当前版本来，不打断用户
+            return
+        }
         if let last = lastChecked, Date().timeIntervalSince(last) < 24 * 3600 {
             maybeAutoInstall()
             return
@@ -61,10 +68,10 @@ final class SelfUpdater: ObservableObject {
 
             switch result {
             case .failure(let err):
-                self.phase = .failed(err.isRateLimited ? "GitHub 接口被限流，稍后再试" : "检查失败（HTTP \(err.status)）")
+                self.phase = .failed(err.isRateLimited ? L("GitHub 接口被限流，稍后再试") : String(format: L("检查失败（HTTP %d）"), err.status))
             case .success(let object):
                 guard let object, let tag = object["tag_name"] as? String else {
-                    self.phase = .failed("检查失败（拿不到发布信息）")
+                    self.phase = .failed(L("检查失败（拿不到发布信息）"))
                     return
                 }
                 let latest = tag.hasPrefix("v") || tag.hasPrefix("V") ? String(tag.dropFirst()) : tag
@@ -110,9 +117,14 @@ final class SelfUpdater: ObservableObject {
                         }
                     }
                 }
-                if let digest { try Self.verifyDigest(dmg, expected: digest) }
                 self.phase = .installing(version: version)
-                try self.stageAndHandOff(dmg: dmg, expectedVersion: version)
+                // 校验和 + 挂载 + 校验签名 + 暂存这串全是同步阻塞的 Process 调用，
+                // 留在 @MainActor 上会让面板在挂载 DMG 那几秒冻住。
+                // 整个丢到 detached 线程；@MainActor 这边只 await 结果、更新状态。
+                try await Task.detached(priority: .utility) {
+                    if let digest { try Self.verifyDigest(dmg, expected: digest) }
+                    try Self.stageAndHandOff(dmg: dmg, expectedVersion: version)
+                }.value
                 // 脚本在等本进程退出，给它一点时间接手再退
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 NSApp.terminate(nil)
@@ -125,18 +137,19 @@ final class SelfUpdater: ObservableObject {
     }
 
     /// 校验包 → 拷到暂存区 → 写替换脚本 → 起脚本（脚本会先等我们退出）
-    private func stageAndHandOff(dmg: URL, expectedVersion: String) throws {
+    /// 非隔离：整段只碰静态工具和全局量，不读任何 @MainActor 状态，可在后台线程跑。
+    nonisolated private static func stageAndHandOff(dmg: URL, expectedVersion: String) throws {
         let fm = FileManager.default
         let runningApp = URL(fileURLWithPath: Bundle.main.bundlePath)
 
         // Gatekeeper 的「随机路径」运行（AppTranslocation）替换不了，直接说清楚
         if runningApp.path.contains("AppTranslocation") {
-            throw UpdateError("这个 App 是从 DMG 里直接运行的，没法自动替换。请先把它拖进「应用程序」再试。")
+            throw UpdateError(L("这个 App 是从 DMG 里直接运行的，没法自动替换。请先把它拖进「应用程序」再试。"))
         }
         // 目标目录不可写就别等到退出后才发现（那时候 App 已经没了）
         let targetDir = runningApp.deletingLastPathComponent()
         guard fm.isWritableFile(atPath: targetDir.path) else {
-            throw UpdateError("没有权限写入 \(targetDir.path)。请把 App 拖进「应用程序」文件夹，或手动下载安装。")
+            throw UpdateError(String(format: L("没有权限写入 %@。请把 App 拖进「应用程序」文件夹，或手动下载安装。"), targetDir.path))
         }
 
         let mount = fm.temporaryDirectory.appendingPathComponent("sentrymount-\(UUID().uuidString.prefix(8))")
@@ -147,17 +160,17 @@ final class SelfUpdater: ObservableObject {
                                           "-mountpoint", mount.path, dmg.path])
         let items = (try? fm.contentsOfDirectory(at: mount, includingPropertiesForKeys: nil)) ?? []
         guard let newApp = items.first(where: { $0.pathExtension == "app" }) else {
-            throw UpdateError("下载的 DMG 里没有找到 App，可能下载到了错误的文件。")
+            throw UpdateError(L("下载的 DMG 里没有找到 App，可能下载到了错误的文件。"))
         }
         guard let bundle = Bundle(url: newApp),
               let downloadedID = bundle.bundleIdentifier,
               let currentID = Bundle.main.bundleIdentifier,
               downloadedID == currentID || Self.legacyBundleIDs.contains(downloadedID) else {
-            throw UpdateError("下载的 App 不是 Sentry（bundle id 对不上），已中止。")
+            throw UpdateError(L("下载的 App 不是 Sentry（bundle id 对不上），已中止。"))
         }
         let gotVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         guard Ver.compare(gotVersion, expectedVersion) != .orderedAscending else {
-            throw UpdateError("下载到的是 \(gotVersion)，不是 \(expectedVersion)，已中止。")
+            throw UpdateError(String(format: L("下载到的是 %@，不是 %@，已中止。"), gotVersion, expectedVersion))
         }
 
         // 暂存（拷出来，DMG 就可以卸了）
@@ -170,12 +183,22 @@ final class SelfUpdater: ObservableObject {
         try? fm.removeItem(at: dmg)
 
         // 替换脚本：等本进程退出 → 备份 → 放新包 → 重新打开；任何一步失败都回滚并重新打开旧的
-        let backup = stagingDir.appendingPathComponent("旧版备份.app")
+        // 固定 ASCII 名：以前用本地化文案，中文/英文系统写出来的备份名不一样，
+        // 断电后恢复要靠猜名字。现在脚本拿参数里的实际路径，恢复逻辑也认这个固定名。
+        let backup = stagingDir.appendingPathComponent("Sentry-backup.app")
         let script = fm.temporaryDirectory.appendingPathComponent("sentry-update-\(UUID().uuidString.prefix(8)).sh")
         let body = """
         #!/bin/bash
         # Sentry 自动替换脚本（App 退出后执行）
         APP="$1"; NEW="$2"; BACKUP="$3"; PID="$4"
+        # 自愈：上次跑到「旧包已挪走、新包还没放好」时断电/强杀，本脚本没机会回滚。
+        # 此时 APP 不存在而 BACKUP 在 —— 直接把旧包移回去，别让用户的 App 消失。
+        # 用脚本参数里的实际备份名，不猜本地化名字，中英文系统都认。
+        if [ ! -e "$APP" ] && [ -e "$BACKUP" ]; then
+          /bin/mv "$BACKUP" "$APP"
+          /usr/bin/open "$APP"
+          exit 3
+        fi
         n=0
         while /bin/kill -0 "$PID" 2>/dev/null; do
           /bin/sleep 0.2
@@ -212,7 +235,7 @@ final class SelfUpdater: ObservableObject {
 
     /// 核对下载包的 SHA256（GitHub Release 的 asset digest）。
     /// 能挡下「下载被截断 / CDN 缓存坏了 / 半路被替换」。
-    private static func verifyDigest(_ file: URL, expected: String) throws {
+    nonisolated private static func verifyDigest(_ file: URL, expected: String) throws {
         let hex = expected.lowercased().hasPrefix("sha256:") ? String(expected.dropFirst(7)) : expected
         // 用系统的 shasum：DMG 十几到几十兆，流式读一遍就够，不想为此多引一个框架
         let process = Process()
@@ -224,23 +247,23 @@ final class SelfUpdater: ObservableObject {
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            throw UpdateError("算不出安装包的哈希，已中止。")
+            throw UpdateError(L("算不出安装包的哈希，已中止。"))
         }
         let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         let actual = text.split(separator: " ").first.map(String.init)?.lowercased() ?? ""
         guard actual == hex.lowercased() else {
-            throw UpdateError("安装包校验和对不上（可能下载损坏或被替换），已中止。")
+            throw UpdateError(L("安装包校验和对不上（可能下载损坏或被替换），已中止。"))
         }
     }
 
     /// 签名自洽性校验。说清楚它能干什么、不能干什么：
     /// 能证明包是完整的、签名与内容一致；**证明不了发布者是谁**——本项目是 ad-hoc 签名，
     /// 没有 Team ID。要证明身份需要 Developer ID + 公证，或改用 Sparkle 的 EdDSA 签名。
-    private static func verifySignature(of app: URL) throws {
+    nonisolated private static func verifySignature(of app: URL) throws {
         do {
             try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         } catch {
-            throw UpdateError("下载的 App 没通过签名校验，已中止。（\(error.localizedDescription)）")
+            throw UpdateError(String(format: L("下载的 App 没通过签名校验，已中止。（%@）"), error.localizedDescription))
         }
     }
 
@@ -289,11 +312,11 @@ final class SelfUpdater: ObservableObject {
     }
 
     private static func download(_ urlString: String, onProgress: @escaping (Double) -> Void) async throws -> URL {
-        guard let url = URL(string: urlString) else { throw UpdateError("下载地址不正确") }
+        guard let url = URL(string: urlString) else { throw UpdateError(L("下载地址不正确")) }
         let downloader = Downloader()
         let file = try await downloader.fetch(url, onProgress: onProgress)
         let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
-        guard size > 1024 * 100 else { throw UpdateError("下载下来的文件太小，可能不是安装包") }
+        guard size > 1024 * 100 else { throw UpdateError(L("下载下来的文件太小，可能不是安装包")) }
         return file
     }
 
@@ -304,7 +327,7 @@ final class SelfUpdater: ObservableObject {
         init(_ message: String) { self.message = message }
     }
 
-    fileprivate static func run(_ tool: String, _ args: [String]) throws {
+    nonisolated fileprivate static func run(_ tool: String, _ args: [String]) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = args
@@ -316,7 +339,7 @@ final class SelfUpdater: ObservableObject {
         guard process.terminationStatus == 0 else {
             let data = errPipe.fileHandleForReading.readDataToEndOfFile()
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            throw UpdateError("\(URL(fileURLWithPath: tool).lastPathComponent) 出错（\(process.terminationStatus)）：\(text)")
+            throw UpdateError(String(format: L("%@ 出错（%d）：%@"), URL(fileURLWithPath: tool).lastPathComponent, process.terminationStatus, text))
         }
     }
 
@@ -324,9 +347,9 @@ final class SelfUpdater: ObservableObject {
     private static func reportFailure(_ message: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "更新没有装成功"
+        alert.messageText = L("更新没有装成功")
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L("好"))
         alert.runModal()
     }
 }

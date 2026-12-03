@@ -540,9 +540,9 @@ final class UpdateService: ObservableObject {
         let shown = updates.prefix(3)
             .map { "\($0.app.name) \($0.app.version)→\($0.latest ?? "?")" }
             .joined(separator: "、")
-        let body = updates.count > 3 ? "\(shown) 等 \(updates.count) 个" : shown
+        let body = updates.count > 3 ? String(format: L("%@ 等 %d 个"), shown, updates.count) : shown
         // 带上第一个 App 的 id：点通知时面板能直接定位到那一行
-        Notifier.shared.post(title: "\(updates.count) 个 App 有新版本", body: body, id: "updates",
+        Notifier.shared.post(title: String(format: L("%d 个 App 有新版本"), updates.count), body: body, id: "updates",
                              userInfo: ["appId": updates[0].id])
     }
 

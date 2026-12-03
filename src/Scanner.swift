@@ -1,9 +1,15 @@
 import AppKit
 import CoreServices
 import Foundation
+import OSLog
 
 enum Scanner {
     static let selfBundleId = "com.hushixiong.sentry"
+
+    /// 剪枝留痕：`.debug` 级别平时不写盘、不占资源，只有主动用
+    /// `log stream --level debug --predicate 'subsystem == "com.hushixiong.sentry"'` 才看得到。
+    /// 路径必须标 `.public`，否则统一日志默认打成 `<private>`，定位不到是哪个目录。
+    private static let prunedLog = Logger(subsystem: selfBundleId, category: "Scanner")
 
     static func scan() -> [InstalledApp] {
         var roots = ["/Applications"]
@@ -28,6 +34,10 @@ enum Scanner {
             for case let url as URL in e {
                 let rel = url.path.replacingOccurrences(of: root + "/", with: "")
                 if rel.components(separatedBy: "/").count > 4 {
+                    // 留痕：用户报「找不到某个 App」时，用 log stream 抓这条就能
+                    // 三分钟判断是不是被深度剪掉了，而不是猜。下面那处 .app 的
+                    // skipDescendants 是 bundle 内部，不会漏 App，不用记。
+                    prunedLog.debug("跳过深层目录: \(url.path, privacy: .public)")
                     e.skipDescendants()
                     continue
                 }

@@ -81,16 +81,16 @@ enum Uninstaller {
     static func present(for app: InstalledApp, onFinished: @escaping () -> Void) {
         let plan = plan(for: app)
         let alert = NSAlert()
-        alert.messageText = "卸载「\(app.name)」？"
+        alert.messageText = String(format: L("卸载「%@」？"), app.name)
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "卸载")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("卸载"))
+        alert.addButton(withTitle: L("取消"))
 
         var boxes: [NSButton] = []
         if plan.residuals.isEmpty {
-            alert.informativeText = "\(app.path)\n\n没有找到残留文件。"
+            alert.informativeText = String(format: L("%@\n\n没有找到残留文件。"), app.path)
         } else {
-            alert.informativeText = "\(app.path)\n\n下面这些残留会一起移到废纸篓（之后可以从废纸篓恢复）："
+            alert.informativeText = String(format: L("%@\n\n下面这些残留会一起移到废纸篓（之后可以从废纸篓恢复）："), app.path)
             alert.accessoryView = residualList(plan.residuals, boxes: &boxes)
         }
 
@@ -118,7 +118,7 @@ enum Uninstaller {
         stack.alignment = .leading
         stack.spacing = 3
         for item in items {
-            let title = item.shared ? item.label + "（可能是同开发者的多个 App 共用）" : item.label
+            let title = item.shared ? item.label + L("（可能是同开发者的多个 App 共用）") : item.label
             let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
             box.state = item.selected ? .on : .off
             box.font = .systemFont(ofSize: 11)
@@ -183,13 +183,13 @@ enum Uninstaller {
     private static func report(app: InstalledApp, failures: [String]) {
         let alert = NSAlert()
         if failures.isEmpty {
-            alert.messageText = "已卸载「\(app.name)」"
-            alert.informativeText = "App 和勾选的残留都已移到废纸篓。"
+            alert.messageText = String(format: L("已卸载「%@」"), app.name)
+            alert.informativeText = L("App 和勾选的残留都已移到废纸篓。")
         } else {
-            alert.messageText = "「\(app.name)」没有完全删干净"
+            alert.messageText = String(format: L("「%@」没有完全删干净"), app.name)
             alert.informativeText = failures.joined(separator: "\n")
         }
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L("好"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
