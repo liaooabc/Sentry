@@ -91,13 +91,18 @@ enum Ver {
     }
 }
 
-/// 系统版本是否满足某个 minimumSystemVersion 要求
-func systemSatisfies(_ minimum: String?, osVersion: String = ProcessInfo.processInfo.operatingSystemVersionString) -> Bool {
+/// 系统版本是否满足某个 minimumSystemVersion 要求。
+///
+/// 版本号必须取结构化的 `ProcessInfo.operatingSystemVersion`（纯数字），**不能**解析
+/// `operatingSystemVersionString` —— 那个字符串跟着系统语言走：中文系统上返回的是
+/// 「版本27.3（版号26C5056a）」，以前截出来的 "版本27.3（版号26C5056a）" 拿去跟
+/// appcast 的 "14.4" 比，被判成「本机系统更低」，于是中文系统上一批 App 全被误报
+/// 「更新源里的版本要求比本机系统更高，暂时装不了」（2026-12-04 实测 9 个）。
+func systemSatisfies(_ minimum: String?,
+                     os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
     guard let minimum, !minimum.isEmpty else { return true }
-    let os = osVersion.replacingOccurrences(of: "Version ", with: "")
-        .components(separatedBy: " ").first ?? osVersion
-    let trimmed = os.components(separatedBy: "(").first ?? os
-    return Ver.compare(trimmed, minimum) != .orderedAscending
+    let current = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+    return Ver.compare(current, minimum) != .orderedAscending
 }
 
 /// 更新源里那个「新版本」其实只是本机已经装着的构建号 —— 不是新版本。

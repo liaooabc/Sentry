@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 swiftc -o build/ur_tests \
     src/Localization.swift src/Models.swift src/Version.swift src/Checkers.swift src/Scanner.swift \
-    src/ElectronUpdater.swift src/UpdateRecovery.swift Tests/main.swift
+    src/ElectronUpdater.swift src/UpdateRecovery.swift src/TaskDeadline.swift Tests/main.swift
 ./build/ur_tests

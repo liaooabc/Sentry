@@ -268,7 +268,7 @@ final class UpdateService: ObservableObject {
                 // 先塞满并发槽位
                 while inFlight < Self.maxConcurrentChecks, let app = next.next() {
                     let prev = self.results[app.id]     // 官网安装包指纹要比上一轮的结果
-                    group.addTask { await Checker.check(app, previous: prev, allowBeta: allowBeta, forceCask: force) }
+                    group.addTask { await Self.checkOne(app, previous: prev, allowBeta: allowBeta, force: force) }
                     inFlight += 1
                 }
 
@@ -279,7 +279,7 @@ final class UpdateService: ObservableObject {
                     // 回来一个就补一个，别等整批
                     if let app = next.next() {
                         let prev = self.results[app.id]
-                        group.addTask { await Checker.check(app, previous: prev, allowBeta: allowBeta, forceCask: force) }
+                        group.addTask { await Self.checkOne(app, previous: prev, allowBeta: allowBeta, force: force) }
                         inFlight += 1
                     }
                     self.progress = Double(done) / total
@@ -303,6 +303,29 @@ final class UpdateService: ObservableObject {
             // 用户点扫描时若正忙，攒在这里了；现在空闲，补跑。
             self.drainPendingUserScan()
         }
+    }
+
+    /// 单个 App 的检测，套一层 40 秒硬超时。
+    ///
+    /// 卡住的请求不一定会被 URLSession 自己判超时（挂了本地代理/隧道时常见：
+    /// 连接建好了但数据不来），而扫描是「全部回来才算完」，一条挂住整轮就停在 95%。
+    /// 到点强制收场，剩下的在后台自己跑完、结果丢弃。
+    ///
+    /// 超时时**不动已有结果**：上一轮真查到的「有新版本」不能被一次卡死抹成失败，
+    /// 而且原结果的 checkedAt 还是旧的，下一轮会自动重查。只有从来没查过的才记一条失败。
+    private nonisolated static func checkOne(_ app: InstalledApp, previous: CheckResult?,
+                                             allowBeta: Bool, force: Bool) async -> CheckResult {
+        await TaskDeadline.race(seconds: TaskDeadline.checkSeconds, onTimeout: {
+            if let previous { return previous }
+            return CheckResult(
+                bundleId: app.id, status: .failed, latest: nil, downloadURL: nil,
+                note: String(format: L("检测超时（%d 秒没有完成，已跳过这一轮）"),
+                             Int(TaskDeadline.checkSeconds)),
+                source: "failed", checkedAt: Date()
+            )
+        }, {
+            await Checker.check(app, previous: previous, allowBeta: allowBeta, forceCask: force)
+        })
     }
 
     /// 先查有检测源的，用户能更快看到有用结果。

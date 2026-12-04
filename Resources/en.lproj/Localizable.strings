@@ -28,6 +28,7 @@
 "%@ 官网不写版本号，按安装包变化提醒：官网已经有 %@ 的新包" = "%@ doesn't publish a version number, so updates are tracked by installer changes: a new build %@ is available";
 "商店的 %@ 是 iOS 版先发、Mac 版未跟进，当前已是最新" = "Store version %@ is an iOS-only release not yet shipped for Mac; you're up to date";
 "更新源超时（%d 秒没有响应）" = "Source timed out (no response for %d seconds)";
+"检测超时（%d 秒没有完成，已跳过这一轮）" = "Check timed out (not finished in %d seconds, skipped this round)";
 "更新源返回 HTTP %d" = "Source returned HTTP %d";
 
 /* ===== Models: row subtitles ===== */

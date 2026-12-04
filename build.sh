@@ -34,7 +34,7 @@ if ! DEVELOPER_DIR="$CLT_DEV" swiftc -target arm64-apple-macosx15.0 \
      -o "$BUILD/sentry-tests" \
      "$SRC/Localization.swift" "$SRC/Models.swift" "$SRC/Version.swift" \
      "$SRC/Checkers.swift" "$SRC/Scanner.swift" "$SRC/ElectronUpdater.swift" \
-     "$SRC/UpdateRecovery.swift" "$ROOT/Tests/main.swift"; then
+     "$SRC/UpdateRecovery.swift" "$SRC/TaskDeadline.swift" "$ROOT/Tests/main.swift"; then
     echo "  ✗ 测试编译失败"
     exit 1
 fi

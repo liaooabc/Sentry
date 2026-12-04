@@ -579,6 +579,55 @@ expect(Net.requestTimeout == 15, "请求超时 15 秒：8 秒会误判 CleanShot
 expect(L("重新扫描") == "重新扫描", "中文模式 / 查不到表时原样返回中文")
 expect(String(format: L("版本 %@"), "1.6.1") == "版本 1.6.1", "插值文案中文回退正常")
 
+// MARK: - 系统版本判断不能跟系统语言走
+// 曾经解析 ProcessInfo.operatingSystemVersionString：中文系统上它返回
+// 「版本27.3（版号26C5056a）」，截出来的字符串跟 appcast 的 "14.4" 一比被判成
+// 「本机系统更低」，中文系统上一批 App 全被误报「版本要求比本机系统更高」。
+// 现在取结构化版本号（纯数字），跟语言无关。
+expect(systemSatisfies("14.4", os: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)),
+       "macOS 27.3 满足 14.4 的要求（中文系统也不会被判低）")
+expect(systemSatisfies("26.0", os: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)),
+       "macOS 27.3 满足 26.0 的要求")
+expect(!systemSatisfies("28.0", os: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)),
+       "要求 28.0 时 macOS 27.3 确实不满足（真该拦的还要拦住）")
+expect(systemSatisfies(nil, os: OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)),
+       "源里没写最低系统要求 → 一律放行")
+
+// MARK: - 检测硬超时：一个卡住的请求不能拖死整轮
+// 真实场景：挂着本地代理/隧道时，连接建好了但数据一直不来 —— 这种状态不一定触发
+// URLSession 的 15 秒超时，请求能挂好几分钟。以前是「所有任务回来才算这一轮结束」，
+// 一条挂住，进度条就永远停在最后一格（用户看到「卡在 95%」）。
+// 这里锁住机制本身：快任务用自己的结果；慢任务到点被放弃，不等它。
+let fastOutcome = await TaskDeadline.race(seconds: 2, onTimeout: { "timeout" }) { "done" }
+expectEqual(fastOutcome, "done", "没超时的任务用自己的结果收场")
+
+let deadlineStart = Date()
+let slowOutcome = await TaskDeadline.race(seconds: 0.2, onTimeout: { "timeout" }) {
+    try? await Task.sleep(nanoseconds: 5_000_000_000)
+    return "done"
+}
+let deadlineElapsed = Date().timeIntervalSince(deadlineStart)
+expectEqual(slowOutcome, "timeout", "卡住的任务到点被放弃，返回兜底结果")
+expect(deadlineElapsed < 2, "超时立刻收场，不等那个 5 秒的任务（实测 \(String(format: "%.2f", deadlineElapsed)) 秒）")
+expect(TaskDeadline.checkSeconds == 40, "单条检测硬上限 40 秒：单请求 15 + 镜像兜底 15，再留 10 秒余量")
+
+// 快任务收场后，那个 40 秒定时器仍会到期。以前无条件先算 onTimeout()，
+// 一轮 123 个 App 就白构造 123 次兜底结果；以后给 onTimeout 加副作用更会被凭空触发。
+// 现在只有 continuation 还在（任务真没回来）才构造兜底：这里等定时器过后再查计数器。
+final class TimeoutCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var count = 0
+    func bump() { lock.lock(); count += 1; lock.unlock() }
+}
+let timeoutCalls = TimeoutCallCounter()
+let quickOutcome = await TaskDeadline.race(seconds: 0.3, onTimeout: {
+    timeoutCalls.bump()
+    return "timeout"
+}) { "done" }
+expectEqual(quickOutcome, "done", "快任务用自己的结果收场（等待定时器前）")
+try? await Task.sleep(nanoseconds: 700_000_000)  // 等过 0.3 秒的定时器
+expect(timeoutCalls.count == 0, "任务成功后定时器到期也不构造兜底（实测调用 \(timeoutCalls.count) 次）")
+
 // MARK: -
 
 if failures > 0 {

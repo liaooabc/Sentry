@@ -27,8 +27,6 @@ extension Notification.Name {
 /// 放到这边就不会惊动列表了。UIState 里留了同名转发属性，调用方照旧写 ui.tab。
 final class ChromeState: ObservableObject {
     @Published var tab: Int = 0
-    /// 分段控件里鼠标正停在那一格（nil = 鼠标不在轨道上）
-    @Published var hoverTab: Int?
     /// 两格各自在轨道里的位置，用来让选中胶囊滑过去
     @Published var tabFrames: [Int: CGRect] = [:]
     /// 顶栏是不是搜索态：决定右侧显示输入框（而不是「排序 / 搜索」两颗按钮），
@@ -57,10 +55,6 @@ final class UIState: ObservableObject {
     var tab: Int {
         get { chrome.tab }
         set { chrome.tab = newValue }
-    }
-    var hoverTab: Int? {
-        get { chrome.hoverTab }
-        set { chrome.hoverTab = newValue }
     }
     var tabFrames: [Int: CGRect] {
         get { chrome.tabFrames }
@@ -1379,12 +1373,13 @@ struct ContentView: View {
                     .opacity(0)
                 Text(label)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
+                    // 文字颜色保持加动画之前的原样：选中主色、未选中次级色。
                     .foregroundStyle(selected ? Color.primary : Color.secondary)
             }
             .padding(.horizontal, 10)
             .frame(height: Self.barControlHeight - 6)   // 轨道上下各留 3pt
-            // 文字深浅跟着胶囊一起过渡（0.18s 和胶囊同拍），整条轨道不再做隐式动画
-            .animation(.easeInOut(duration: 0.18), value: selected)
+            // 文字深浅跟着胶囊一起过渡（0.38s 和胶囊同拍），整条轨道不再做隐式动画
+            .animation(.easeInOut(duration: 0.38), value: selected)
             .background {
                 // 只量位置，不画背景：胶囊统一由 tabPreview 画，才能在两格之间滑动
                 GeometryReader { proxy in
@@ -1395,29 +1390,18 @@ struct ContentView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { ui.hoverTab = index }
-            else if ui.hoverTab == index { ui.hoverTab = nil }
-        }
     }
 
-    /// 选中/悬停胶囊：选中的那格永远有一层 13% 的中性填充，鼠标停到**另一格**时
-    /// 那一格先浮出一层更淡的 5% 预览，移开就消失。点下去才真正切过去。
-    /// 只留一层柔和填充、不描边——外面已经有轨道那圈边框了，里面再描一圈就是「框中框」。
+    /// 选中胶囊：规整药丸，点击切换时在两格之间平滑左右滑动。
+    /// 静止态和原来一模一样——13% 中性灰胶囊 + 主色文字；没有悬停预览、没有形变。
     private var tabPreview: some View {
         ZStack(alignment: .topLeading) {
             if let f = ui.tabFrames[ui.tab] {
                 PillRect(rect: f)
                     .fill(Color.primary.opacity(0.13))
             }
-            if let h = ui.hoverTab, h != ui.tab, let f = ui.tabFrames[h] {
-                PillRect(rect: f)
-                    .fill(Color.primary.opacity(0.05))
-                    .transition(.opacity)
-            }
         }
-        .animation(.easeInOut(duration: 0.18), value: ui.tab)
-        .animation(.easeInOut(duration: 0.14), value: ui.hoverTab)
+        .animation(.snappy(duration: 0.34), value: ui.tab)
         .allowsHitTesting(false)
     }
 
@@ -1721,11 +1705,13 @@ private struct ListPage: View {
             .padding(.trailing, 5)
             .id(row.id)
             // 滑动操作用系统的 swipeActions：跟手位移、越界回弹、松手动画都是 SwiftUI 自己做的。
+            // allowsFullSwipe 关掉：滑到底不自动执行，必须点一下露出来的按钮才算数。
+            // 触控板横划很容易滑过阈值，开着的时候「忽略 / 已是最新」会被误触，且不可逆。
             // 按钮里只放文字：用 Label 的话系统会把图标塞进胶囊、标题甩到胶囊外面，
             // 行又比系统默认行高得多，那个大胶囊 + 底下孤零零一行字就是最丑的地方。
             // 高度不再写死：行高 = 图标 40 + 上下内边距 4×2 = 48，
             // 滑出来的胶囊由系统按行高自己撑，改行内边距时不用同步这里
-            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 if row.isUpdate {
                     Button { service.dismiss(row) } label: {
                         swipeLabel(L("已是最新"))
@@ -1738,7 +1724,7 @@ private struct ListPage: View {
                     .tint(.blue)
                 }
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if ignored {
                     Button { service.unignore(row.id) } label: {
                         swipeLabel(L("恢复提醒"))
@@ -1833,11 +1819,7 @@ private final class PageClipView: NSView {
     weak var page: NSView?
     private var visible = true
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.masksToBounds = true
-    }
+    override init(frame frameRect: NSRect) { super.init(frame: frameRect) }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isFlipped: Bool { true }
@@ -1845,13 +1827,14 @@ private final class PageClipView: NSView {
     func setVisible(_ v: Bool) {
         guard v != visible else { return }
         visible = v
+        // 面板瞬时切换，无动画：任何淡入淡出都会要么叠字发花、要么中间空档一闪。
+        // 动效全部交给上面的药丸滑块。
         page?.alphaValue = v ? 1 : 0
     }
 
     override func layout() {
         super.layout()
         page?.frame = bounds
-        page?.alphaValue = visible ? 1 : 0
     }
 
     /// 透明（alpha 0）的页在 AppKit 里仍然参与点击命中：它会盖在当前页上面把点击全吃掉。
