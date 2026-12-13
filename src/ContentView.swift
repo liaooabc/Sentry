@@ -935,7 +935,7 @@ struct ContentView: View {
             VStack(spacing: 6) {
                 Image(nsImage: NSApp.applicationIconImage ?? NSImage())
                     .resizable()
-                    .frame(width: 84, height: 84)
+                    .frame(width: 100, height: 100)
 
                 Text("Sentry")
                     .font(.system(size: 16, weight: .semibold))
