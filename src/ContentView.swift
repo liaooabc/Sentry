@@ -1049,6 +1049,8 @@ struct ContentView: View {
     }
 
     private var aboutFooter: some View {
+        // 横向边距交给 aboutPage 外层统一给，别自己再加一层——
+        // 否则返回按钮会比设置页多缩进 14pt，两个底栏对不齐。
         HStack(spacing: 8) {
             // 从设置页翻过来的，返回就落回设置页；从列表翻过来的，返回就落回列表
             backCapsule {
@@ -1058,7 +1060,6 @@ struct ContentView: View {
             Spacer(minLength: 0)
             footerButton("power") { onQuit() }
         }
-        .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
 
