@@ -997,8 +997,12 @@ struct ContentView: View {
                     NSWorkspace.shared.open(feedbackMail)
                 }
                 AboutLinkRow(symbol: "link", title: "GitHub",
-                             value: L("在浏览器打开"), showDivider: false) {
+                             value: L("在浏览器打开")) {
                     NSWorkspace.shared.open(githubIssues)
+                }
+                AboutLinkRow(symbol: "cup.and.saucer", title: L("请我喝杯咖啡"),
+                             value: L("微信 / 支付宝"), showDivider: false) {
+                    showDonateQR()
                 }
             }
 
@@ -1032,6 +1036,40 @@ struct ContentView: View {
             .modifier(SettingsCard())
         }
         .padding(.bottom, 14)
+    }
+
+    /// 弹出微信 / 支付宝收款码：两张方卡并排，扫码后金额自填，不锁任何功能。
+    /// 图片走 Bundle 资源（build.sh 会把 Resources/QR-*.png 打进 App）。
+    private func showDonateQR() {
+        let names = ["QR-WeChat", "QR-Alipay"]
+        let images = names.compactMap {
+            Bundle.main.url(forResource: $0, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+        }
+        guard images.count == 2 else { return }
+
+        let alert = NSAlert()
+        alert.messageText = L("请我喝杯咖啡")
+        alert.informativeText = L("微信或支付宝扫码，金额随意。感谢你的支持！")
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: L("好的"))
+
+        let side: CGFloat = 150
+        let gap: CGFloat = 10
+        let panel = NSView(frame: NSRect(x: 0, y: 0,
+                                         width: side * 2 + gap, height: side + 16))
+        for (i, image) in images.enumerated() {
+            let picture = NSImageView(frame: NSRect(x: CGFloat(i) * (side + gap), y: 16,
+                                                    width: side, height: side))
+            picture.image = image
+            picture.imageScaling = .scaleProportionallyUpOrDown
+            picture.wantsLayer = true
+            picture.layer?.cornerRadius = 12
+            picture.layer?.cornerCurve = .continuous
+            picture.layer?.masksToBounds = true
+            panel.addSubview(picture)
+        }
+        alert.accessoryView = panel
+        alert.runModal()
     }
 
     private var aboutFooter: some View {

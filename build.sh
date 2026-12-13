@@ -98,9 +98,13 @@ else
     exit 1
 fi
 
-echo "▸ 资源（Homebrew Cask 名称表 + 白名单 + 英文本地化）"
+echo "▸ 资源（Homebrew Cask 名称表 + 白名单 + 英文本地化 + 收款码）"
 mkdir -p "$APP/Contents/Resources"
 cp "$ROOT/Resources/cask-map.json" "$APP/Contents/Resources/cask-map.json"
+# 请作者喝咖啡：微信 / 支付宝收款码，NSAlert 弹窗并排显示
+for qr in QR-WeChat QR-Alipay; do
+    cp "$ROOT/Resources/$qr.png" "$APP/Contents/Resources/$qr.png"
+done
 # 四张小名单外置：改这个 JSON 不用重编译，代码里有内置兜底防止文件丢失
 cp "$ROOT/Resources/known-apps.json" "$APP/Contents/Resources/known-apps.json"
 # en.lproj 放 Localizable.strings：L() 查不到时原样返回中文 key，

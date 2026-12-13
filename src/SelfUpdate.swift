@@ -187,38 +187,89 @@ final class SelfUpdater: ObservableObject {
         // 断电后恢复要靠猜名字。现在脚本拿参数里的实际路径，恢复逻辑也认这个固定名。
         let backup = stagingDir.appendingPathComponent("Sentry-backup.app")
         let script = fm.temporaryDirectory.appendingPathComponent("sentry-update-\(UUID().uuidString.prefix(8)).sh")
+        let logFile = stagingDir.appendingPathComponent("update.log")
         let body = """
         #!/bin/bash
         # Sentry 自动替换脚本（App 退出后执行）
-        APP="$1"; NEW="$2"; BACKUP="$3"; PID="$4"
+        APP="$1"; NEW="$2"; BACKUP="$3"; PID="$4"; LOG="$5"
+        /bin/printf '' > "$LOG" 2>/dev/null || LOG=/dev/null
+        log() { /bin/printf '%s %s\\n' "$(/bin/date '+%H:%M:%S')" "$*" >> "$LOG" 2>/dev/null; }
+        log "start APP=$APP PID=$PID"
+
+        # 确认 Sentry 真的在跑：排除刚退出的旧 PID，避免把「旧进程还活着」当成启动成功
+        running() {
+          /usr/bin/pgrep -f "$APP/Contents/MacOS/Sentry" 2>/dev/null \\
+            | /usr/bin/grep -v "^$PID$" | /usr/bin/grep -q .
+        }
+
+        # 重新打开并确认起来：刚换完 bundle 时 LaunchServices 缓存还指着旧包，
+        # open 会静默失败；刷新注册 + open -n 强制新实例，重试到进程真的出现。
+        relaunch() {
+          local i=1
+          while [ "$i" -le 6 ]; do
+            log "open attempt $i"
+            /usr/bin/open -n "$APP" >> "$LOG" 2>&1
+            /bin/sleep 0.7
+            if running; then log "launched on attempt $i"; return 0; fi
+            for LS in \\
+              "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister" \\
+              "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister"; do
+              if [ -x "$LS" ]; then "$LS" -f "$APP" >> "$LOG" 2>&1; break; fi
+            done
+            i=$((i+1))
+          done
+          log "FAILED to relaunch after 6 attempts"
+          return 1
+        }
+
         # 自愈：上次跑到「旧包已挪走、新包还没放好」时断电/强杀，本脚本没机会回滚。
         # 此时 APP 不存在而 BACKUP 在 —— 直接把旧包移回去，别让用户的 App 消失。
-        # 用脚本参数里的实际备份名，不猜本地化名字，中英文系统都认。
         if [ ! -e "$APP" ] && [ -e "$BACKUP" ]; then
+          log "recover: main app missing, restoring backup"
           /bin/mv "$BACKUP" "$APP"
-          /usr/bin/open "$APP"
+          relaunch
           exit 3
         fi
+
+        # 等旧进程退出：先温柔等 30 秒，超时补一记 TERM，再给 5 秒，
+        # 避免旧进程还活着就去替换 + open（那样 open 只会激活旧实例）。
         n=0
         while /bin/kill -0 "$PID" 2>/dev/null; do
           /bin/sleep 0.2
-          n=$((n+1)); [ "$n" -gt 150 ] && break
+          n=$((n+1))
+          if [ "$n" -gt 150 ]; then
+            log "old process still alive after 30s, sending TERM"
+            /bin/kill -TERM "$PID" 2>/dev/null
+            m=0
+            while /bin/kill -0 "$PID" 2>/dev/null && [ "$m" -lt 25 ]; do
+              /bin/sleep 0.2; m=$((m+1))
+            done
+            break
+          fi
         done
+        log "old process gone, waited $((n / 5))s"
         /bin/sleep 0.6
+
         /bin/rm -rf "$BACKUP"
         if ! /bin/mv "$APP" "$BACKUP"; then
-          /usr/bin/open "$APP" 2>/dev/null
+          log "FAIL: cannot move old app to backup"
+          relaunch
           exit 1
         fi
         if /usr/bin/ditto "$NEW" "$APP"; then
           # 签名和哈希已在主进程校验过；这里只清掉从 DMG 带来的 quarantine 标记
           /usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null
-          /usr/bin/open "$APP"
+          log "new app installed"
+          relaunch
+          rc=$?
           /bin/rm -rf "$BACKUP" "$NEW"
+          log "done rc=$rc"
+          exit "$rc"
         else
+          log "FAIL: ditto failed, rolling back"
           /bin/rm -rf "$APP"
           /bin/mv "$BACKUP" "$APP"
-          /usr/bin/open "$APP"
+          relaunch
           exit 2
         fi
         """
@@ -227,7 +278,8 @@ final class SelfUpdater: ObservableObject {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [script.path, runningApp.path, staging.path, backup.path, String(ProcessInfo.processInfo.processIdentifier)]
+        process.arguments = [script.path, runningApp.path, staging.path, backup.path,
+                             String(ProcessInfo.processInfo.processIdentifier), logFile.path]
         try process.run()
     }
 

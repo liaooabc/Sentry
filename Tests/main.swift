@@ -357,26 +357,46 @@ expect(KnownMASReleaseNotes.page(for: "com.tencent.qq") == nil,
        "白名单外的商店 App 不拿官网号核对，避免误报")
 expect(KnownMASReleaseNotes.page(for: nil) == nil, "没有 bundle id 也不崩")
 
-// MARK: - APTV：商店通用号是 iOS 专属更新，Mac 版没跟
-expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.kimen.aptvpro", latest: "1.5.13", current: "1.5.12"),
-       "APTV 1.5.13（适配 iPhone Duo）不报给 Mac 版 1.5.12")
-expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.kimen.aptvpro", latest: "1.5.12", current: "1.5.12"),
-       "版本号相同不误压")
-expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "app.locallyai.Locally", latest: "1.67.0", current: "1.65.0"),
-       "Locally 1.67.0（iPhone Duo 等 iOS 更新）不报给 Mac 版 1.65.0")
-expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "app.locallyai.Locally", latest: "1.65.0", current: "1.65.0"),
-       "Locally 版本号相同不误压")
-expect(KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.gingerlabs.Notability", latest: "16.15.1", current: "16.15"),
-       "Notability 16.15.1（iOS 先发，Mac 商店仍 16.15）不报给 Mac 版")
-expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.gingerlabs.Notability", latest: "16.15", current: "16.15"),
-       "Notability 版本号相同不误压")
-expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: "com.example.other", latest: "1.5.13", current: "1.5.12"),
-       "白名单外的 App 照常报更新")
-expect(!KnownStoreIOSOnlyBump.shouldSuppress(bundleId: nil, latest: "1.5.13", current: "1.5.12"),
-       "没有 bundle id 也不崩")
-let iosNote = KnownStoreIOSOnlyBump.note(latest: "16.15.1")
-expect(iosNote.contains("16.15.1") && iosNote.contains("iOS") && iosNote.count < 40,
-       "压下去的说明是一句中文，不拼整段英文更新说明")
+// MARK: - 通用 App（iosUniversal）取 Mac 侧版本号：不再人工登记 iOS 专属号
+// Apple 的 lookup 和 lookup&entity=desktopSoftware 给两个号：
+// 前者 iOS 侧（APTV 1.5.15 / djay 5.6.11 / PastePal 2.17.1），
+// 后者 Mac 侧（1.5.12 / 6.0.2 / 2.22.7）。以前靠人工登记哪个号是 iOS 专属，
+// 永远追不上；现在直接解析 Mac 端点那条，从根上消除假更新。
+func fakeStoreJSON(_ version: String, features: [String]?, kind: String = "software") -> [String: Any] {
+    var first: [String: Any] = ["version": version, "kind": kind,
+                                "trackViewUrl": "https://apps.apple.com/cn/app/x/id1"]
+    if let features { first["features"] = features }
+    return ["resultCount": 1, "results": [first]]
+}
+let aptvIOS = Checker.parseStoreRecord(fakeStoreJSON("1.5.15", features: ["iosUniversal"]))
+let aptvMac = Checker.parseStoreRecord(fakeStoreJSON("1.5.12", features: ["iosUniversal"]))
+expect(aptvIOS?.version == "1.5.15" && aptvIOS?.isUniversal == true && aptvIOS?.isMacRecord == true,
+       "主端点解析：APTV iOS 号 1.5.15，标记为通用 App")
+expect(aptvMac?.version == "1.5.12",
+       "Mac 端点解析：同一 App 拿到 Mac 侧 1.5.12，跟本机一致就不会误报")
+let djayMain = Checker.parseStoreRecord(fakeStoreJSON("5.6.11", features: ["iosUniversal"]))
+let djayMac = Checker.parseStoreRecord(fakeStoreJSON("6.0.2", features: ["iosUniversal"]))
+expect(djayMain?.version == "5.6.11" && djayMac?.version == "6.0.2",
+       "djay：主端点滞后 5.6.11，Mac 端点 6.0.2 —— 换端点后不再需要官网交叉核对")
+expect(Checker.parseStoreRecord(fakeStoreJSON("7.0.5", features: nil, kind: "mac-software"))?.isUniversal == false,
+       "原生 Mac 软件（QQ kind=mac-software）不标通用，不会多查一次 Mac 端点")
+expect(Checker.parseStoreRecord(fakeStoreJSON("2.17.1", features: ["iosUniversal"]))?.isMacRecord == true,
+       "PastePal 这类通用 App 仍算 Mac 记录，可走商店兜底")
+expect(Checker.parseStoreRecord(fakeStoreJSON("1.2.3", features: ["iosUniversal"], kind: "mac-software"))?.isUniversal == true,
+       "kind=mac-software 但带 iosUniversal 也照通用处理")
+expect(Checker.parseStoreRecord(["resultCount": 0, "results": []]) == nil, "查不到记录返回 nil")
+expect(Checker.parseStoreRecord(nil) == nil, "网络返回 nil 也不崩")
+expect(Checker.parseStoreRecord(["resultCount": 1, "results": [["kind": "software"]]]) == nil,
+       "记录没有 version 不当成有效结果")
+// 内置兜底和 JSON 是两条独立加载路径：测试二进制没有 bundle，只走兜底。
+// 这里再直接读一次 JSON，确认旧的 iOS 专属号表已从装机资源里彻底移除。
+if let data = FileManager.default.contents(atPath: "Resources/known-apps.json"),
+   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+    expect(obj["storeIOSOnlyBump"] == nil,
+           "known-apps.json 不再有 storeIOSOnlyBump（改从 Mac 端点取号，不用人工登记）")
+} else {
+    print("SKIP  找不到 Resources/known-apps.json（不在仓库根目录跑？）")
+}
 
 // PastePal 的 feed 写在 SparkleService 代码里，Info.plist 没有 SUFeedURL
 expectEqual(KnownAppcasts.feed(forBundleId: "com.onmyway133.PastePal"),
@@ -627,6 +647,57 @@ let quickOutcome = await TaskDeadline.race(seconds: 0.3, onTimeout: {
 expectEqual(quickOutcome, "done", "快任务用自己的结果收场（等待定时器前）")
 try? await Task.sleep(nanoseconds: 700_000_000)  // 等过 0.3 秒的定时器
 expect(timeoutCalls.count == 0, "任务成功后定时器到期也不构造兜底（实测调用 \(timeoutCalls.count) 次）")
+
+// MARK: - Hex：官网 softwareVersion 优先于滞后的 Homebrew cask
+let hexApp = InstalledApp(id: "anomaly.hex", name: "Hex", path: "/Applications/Hex.app",
+                          bundleId: "anomaly.hex", version: "3.6.1", build: "",
+                          sparkleFeed: nil, electronFeed: nil, isAppStore: false, isBeta: false,
+                          installedAt: nil, lastUsedAt: nil)
+expect(Rules.match(hexApp) != nil, "Hex 命中厂商规则，不再落到滞后的 cask 源")
+let hexOther = InstalledApp(id: "com.example.other", name: "Other", path: "/Applications/Other.app",
+                            bundleId: "com.example.other", version: "1.0", build: "",
+                            sparkleFeed: nil, electronFeed: nil, isAppStore: false, isBeta: false,
+                            installedAt: nil, lastUsedAt: nil)
+expect(Rules.all.first { $0.matches(hexApp) }?.matches(hexOther) != true,
+       "Hex 那条规则不会误命中别的 App")
+
+// 官网页面实测片段（2026-12-08）：JSON-LD 里只有一处 softwareVersion
+let hexHTML = """
+<html><head><script type="application/ld+json">
+{"@context":"https://schema.org","softwareVersion": "3.7.0","name":"Hex"}
+</script></head><body>Hex</body></html>
+"""
+let hexVersions = Rules.versions(in: hexHTML, pattern: Rules.hexVersionPattern)
+expect(hexVersions == ["3.7.0"], "Hex 官网 softwareVersion 抓到 3.7.0（实测 \(hexVersions)）")
+expect(Rules.versions(in: "<p>version 3.6.1</p>", pattern: Rules.hexVersionPattern).isEmpty,
+       "没有 softwareVersion 字段时不抓普通文本里的版本号")
+expect(Rules.versions(in: """
+{"softwareVersion": "3.6.1"} {"softwareVersion": "3.7.0"}
+""", pattern: Rules.hexVersionPattern) == ["3.6.1", "3.7.0"],
+       "多处字段时逐个抓出，交给 pageRegex 取最大的")
+
+// MARK: - Sketch：官网 updates 标题优先于有 2 小时缓存的 cask
+let sketchApp = InstalledApp(id: "com.bohemiancoding.sketch3", name: "Sketch",
+                             path: "/Applications/Sketch.app",
+                             bundleId: "com.bohemiancoding.sketch3", version: "2026.4.1", build: "",
+                             sparkleFeed: nil, electronFeed: nil, isAppStore: false, isBeta: false,
+                             installedAt: nil, lastUsedAt: nil)
+expect(Rules.match(sketchApp) != nil, "Sketch 命中厂商规则，不再落到滞后的 cask 源")
+expect(Rules.all.first { $0.matches(sketchApp) }?.matches(hexApp) != true,
+       "Sketch 那条规则不会误命中 Hex")
+
+// 官网实测片段（2026-12-09）：版本在 detail__title 这个 h2 里，正文还有别的版本号不能抓
+let sketchHTML = """
+<html><h2 class="detail__title">2026.4.2</h2>
+<h2 class="detail__title">2026.4.1</h2>
+<h2 class="detail__title">Ghent (2026.4)</h2>
+<p>2026.4.0 是正文里的号，不该抓</p></html>
+"""
+let sketchVersions = Rules.versions(in: sketchHTML, pattern: Rules.sketchVersionPattern)
+expect(sketchVersions == ["2026.4.2", "2026.4.1"],
+       "Sketch 只抓 detail__title 里的三段版本号（实测 \(sketchVersions)）")
+expect(Rules.versions(in: "<h2 class=\"other\">2026.4.2</h2>", pattern: Rules.sketchVersionPattern).isEmpty,
+       "别的 h2 class 不误抓")
 
 // MARK: -
 

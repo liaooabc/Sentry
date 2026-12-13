@@ -220,3 +220,9 @@
 "M月d日" = "MMM d";
 "的包" = " build";
 "扣子" = "Doubao";
+
+/* ===== 关于页：请作者喝咖啡 ===== */
+"请我喝杯咖啡" = "Buy Me a Coffee";
+"微信 / 支付宝" = "WeChat / Alipay";
+"微信或支付宝扫码，金额随意。感谢你的支持！" = "Scan with WeChat or Alipay; any amount. Thanks for your support!";
+"好的" = "OK";

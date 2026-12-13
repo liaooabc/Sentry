@@ -127,6 +127,8 @@ final class ScanPhase: ObservableObject {
     private var lastNow: Date?
     /// 真实进度已到 100% 的时刻：用来兜底检测结束信号迟到/丢失的情况
     private var realFullSince: Date?
+    /// 已经派了一次「补收尾」，别每帧都派
+    private var finishScheduled = false
 
     /// checking 变化：true 开始、false 完成。跟菜单动画完全同一个源。
     func update(checking now: Bool) {
@@ -139,6 +141,7 @@ final class ScanPhase: ObservableObject {
             display = 0
             lastNow = nil
             realFullSince = nil
+            finishScheduled = false
         } else if !now, finishedAt == nil, started != nil {
             finish()
         }
@@ -148,6 +151,7 @@ final class ScanPhase: ObservableObject {
     /// gen 守卫：期间又开了新一轮就放弃这次收尾，不会把新轮的进度清掉。
     private func finish() {
         guard finishedAt == nil else { return }
+        finishScheduled = false
         finishFrom = display
         // 剩余量按同一个匀速速率换算成时长：不管检测多快结束，
         // 收尾都沿用扫描段的速率走完，整条线从头到尾一个速度，不会蹦。
@@ -172,6 +176,7 @@ final class ScanPhase: ObservableObject {
             self.finishFrom = 0
             self.fadingOut = false
             self.realFullSince = nil
+            self.finishScheduled = false
             // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
             NotificationCenter.default.post(name: .sentryScanTailEnd, object: nil)
         }
@@ -179,12 +184,26 @@ final class ScanPhase: ObservableObject {
 
     /// TimelineView 每帧调用。扫描中匀速推进，完成后从 finishFrom 补到 100%。
     /// 返回恒定在 0...1，绝不超过 100%。
-    func progress(at now: Date) -> CGFloat {
+    func progress(at now: Date, checking: Bool) -> CGFloat {
         guard let started else { return 0 }
         if let finishedAt {
             // 补满走线性（匀速），和扫描段的速率观感一致；easeOut 会让收尾突然加速。
             let t = min(max(now.timeIntervalSince(finishedAt) / finishDuration, 0), 1)
             return min(1, finishFrom + (1 - finishFrom) * CGFloat(t))
+        }
+
+        // 面板关掉再打开时，SwiftUI 的 onChange(of: checking) 可能已经错过
+        // checking=false 的那一次变化，于是本地一直停在「扫描中」。
+        // 这里用 service 的真实状态每帧对一次账：一旦确认检测已经结束，
+        // 就补一次收尾。不能在渲染中改 @Published，派到下一个 runloop。
+        if !checking, !finishScheduled {
+            finishScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.finishScheduled = false
+                guard self.finishedAt == nil, self.started != nil else { return }
+                self.finish()
+            }
         }
 
         // 帧间隔钳到 50ms：面板从后台切回来时别让一帧跳过一大截
@@ -210,7 +229,7 @@ final class ScanPhase: ObservableObject {
                 DispatchQueue.main.async { [weak self] in self?.finish() }
             }
         }
-        return min(Self.scanCeiling, display)
+        return min(Self.softCap, display)
     }
 
 }
@@ -247,7 +266,7 @@ struct ScanCapsule: View {
     var body: some View {
         TimelineView(.animation) { timeline in
             // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
-            let raw = phase.progress(at: timeline.date)
+            let raw = phase.progress(at: timeline.date, checking: checking)
             let p = min(max(raw, 0), 1)
             // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
             // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，

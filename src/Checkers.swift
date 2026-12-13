@@ -226,7 +226,6 @@ private enum KnownLists {
         var appcasts: [String: String] = [:]
         var appStore: [String: String] = [:]
         var releaseNotes: [String: String] = [:]
-        var iosOnly: Set<String> = []
     }
 
     /// 懒加载且只加载一次。扫描时 12 路并发都会查表，static let 的线程安全由 Swift 保证。
@@ -241,7 +240,6 @@ private enum KnownLists {
                       "com.onmyway133.PastePal": "fallback"]
         t.releaseNotes = ["com.algoriddim.djay-iphone-free":
             "https://www.algoriddim.com/djay-pro-mac/releasenotes"]
-        t.iosOnly = ["com.kimen.aptvpro", "app.locallyai.Locally", "com.gingerlabs.Notability"]
 
         guard let url = Bundle.main.url(forResource: "known-apps", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -253,7 +251,6 @@ private enum KnownLists {
         if let x = obj["appcasts"] as? [String: String] { t.appcasts = x }
         if let x = obj["appStore"] as? [String: String] { t.appStore = x }
         if let x = obj["masReleaseNotes"] as? [String: String] { t.releaseNotes = x }
-        if let x = obj["storeIOSOnlyBump"] as? [String] { t.iosOnly = Set(x) }
         return t
     }
 }
@@ -317,31 +314,6 @@ enum KnownMASReleaseNotes {
     static func page(for bundleId: String?) -> String? {
         guard let bundleId else { return nil }
         return KnownLists.current.releaseNotes[bundleId]
-    }
-}
-
-/// 商店的 iosUniversal「通用 App」里，iOS 和 Mac 实际并不同发的极少数 App。
-/// iTunes lookup 只给一份通用号，没法区分平台，直接拿 iOS 专属更新比 Mac 包必然误报。
-/// 这类按「已是最新」处理并给说明，宁可漏报也不挂假更新。
-/// 登记的都要满足：kind=software + features 含 iosUniversal，且那条更新说明是 iOS 设备专属
-///（APTV「适配 iPhone Duo」、Locally「Improved iPhone Duo support」）。
-enum KnownStoreIOSOnlyBump {
-    // 名单来自 known-apps.json 的 storeIOSOnlyBump；每条为何在表里
-    // （APTV / Locally / Notability 的 iOS 专属更新号），见 JSON 的 _storeIOSOnlyBump_why。
-    static func contains(_ bundleId: String?) -> Bool {
-        guard let bundleId else { return false }
-        return KnownLists.current.iosOnly.contains(bundleId)
-    }
-
-    /// 纯函数，回归测试可直接喂版本号：白名单内、且商店号确实比本机新才压下去。
-    static func shouldSuppress(bundleId: String?, latest: String, current: String) -> Bool {
-        contains(bundleId) && Ver.isNewer(latest, than: current)
-    }
-
-    /// 压下去时给一句中文说明即可。以前把商店那整段英文 releaseNotes 拼进去，
-    /// Locally / Notability 的说明能有好几行，观感太吵；原因一句话就说清了。
-    static func note(latest: String) -> String {
-        String(format: L("商店的 %@ 是 iOS 版先发、Mac 版未跟进，当前已是最新"), latest)
     }
 }
 
@@ -1229,21 +1201,42 @@ enum Checker {
         /// 「一份通用 App」（MindNode、APTV、Notability）也算——iOS / iPad / Mac
         /// 共用同一个版本号。其余 kind=software 的是 iOS 主记录，版本号跟 Mac 包不是一套。
         var isMacRecord: Bool
+        /// features 带 iosUniversal：iOS / Mac 一份商品，但 Apple 的主 lookup 给的是 iOS 号，
+        /// Mac 端没跟发时直接拿它比 Mac 包就是假更新。这类要再查一次 Mac 端点。
+        var isUniversal: Bool = false
     }
 
     /// 查一条商店记录。查不到（下架、bundle id 对不上、网络故障）返回 nil。
+    ///
+    /// 通用 App（iosUniversal）的关键：Apple 在 `lookup` 和 `lookup&entity=desktopSoftware`
+    /// 两个端点给了两个号——前者是 iOS 侧（APTV 1.5.15、djay 5.6.11、PastePal 2.17.1），
+    /// 后者是 Mac 侧（1.5.12 / 6.0.2 / 2.22.7）。以前只查前者，iOS 抢发时就误报 Mac 更新，
+    /// 只能靠人工登记「哪个号是 iOS 专属」打补丁，永远追不上。现在直接问 Mac 端点，
+    /// 拿 Mac 侧自己的号比 Mac 包，一劳永逸。
     static func storeRecord(bundleId: String, country: String) async -> StoreRecord? {
         // 加时间戳：Apple CDN 会把 iTunes lookup 结果缓存 24h，
         // 我们虽然已经关了 URLSession 缓存，但 Akamai 中间层可能还是按 URL 缓存，
         // 加个 &_=timestamp 让每次请求的 URL 都不一样，彻底绕开。
-        let url = "https://itunes.apple.com/lookup?bundleId=\(bundleId)&country=\(country)&_=\(Int(Date().timeIntervalSince1970))"
-        guard let obj = await Net.json(url) as? [String: Any],
+        let base = "https://itunes.apple.com/lookup?bundleId=\(bundleId)&country=\(country)&_=\(Int(Date().timeIntervalSince1970))"
+        guard let primary = parseStoreRecord(await Net.json(base)) else { return nil }
+        // 主端点查不到 features 不是通用 App 时，Mac 端点给的是同一条号，没必要多查一次。
+        // 只有通用 App 才补一次 Mac 端点；查不到（下架 / 网络抖）兜底回主记录，不会更差。
+        if primary.isUniversal,
+           let mac = parseStoreRecord(await Net.json(base + "&entity=desktopSoftware")) {
+            return mac
+        }
+        return primary
+    }
+
+    /// 一条 iTunes lookup JSON → StoreRecord。纯函数，测试可以直接喂字典。
+    static func parseStoreRecord(_ json: Any?) -> StoreRecord? {
+        guard let obj = json as? [String: Any],
               let count = obj["resultCount"] as? Int, count > 0,
               let results = obj["results"] as? [[String: Any]],
               let first = results.first,
               let version = first["version"] as? String, !version.isEmpty else { return nil }
         let features = (first["features"] as? [String]) ?? []
-        let isMac = (first["kind"] as? String) == "mac-software" || features.contains("iosUniversal")
+        let universal = features.contains("iosUniversal")
         return StoreRecord(
             version: version,
             page: first["trackViewUrl"] as? String,
@@ -1252,7 +1245,8 @@ enum Checker {
             seller: (first["sellerUrl"] as? String).flatMap { URL(string: $0)?.absoluteString },
             release: parseISO8601(first["currentVersionReleaseDate"] as? String),
             notes: plainNotes(first["releaseNotes"] as? String),
-            isMacRecord: isMac)
+            isMacRecord: (first["kind"] as? String) == "mac-software" || universal,
+            isUniversal: universal)
     }
 
     static func appStore(bundleId: String, name: String, current: String, build: String?, installedAt: Date?,
@@ -1267,15 +1261,6 @@ enum Checker {
         // version/更新说明都是 iPhone 版的，接口根本不提供 Mac 版的版本号
         //（Mac App Store 应用里显示的才是 Mac 版，二者经常差一个小版本）。
         var isIOSPrimaryRecord = !rec.isMacRecord
-
-        // 特例：APTV 这类 iosUniversal 的「通用 App」，iTunes 只给一份号，
-        // 但 iOS 和 Mac 并不同发——商店 1.5.13 是「适配 iPhone Duo」，Mac 版还停在 1.5.12。
-        // 拿它比 Mac 包就是假更新。压成「已是最新」并说明，别让用户白点一次更新。
-        if KnownStoreIOSOnlyBump.shouldSuppress(bundleId: bundleId, latest: latest, current: current) {
-            return Outcome(status: .upToDate, latest: current, url: page, homepage: seller,
-                           note: KnownStoreIOSOnlyBump.note(latest: latest),
-                           releaseDate: release)
-        }
 
         // Apple 自家 App（Pages / Numbers / Keynote、Final Cut、Logic 这些 Creator Studio）
         // 的 bundleId 跟 iOS 版是同一个，lookup 只会给 iOS 主记录 —— Final Cut 甚至返回 3.x。
@@ -1417,6 +1402,11 @@ struct VendorRule {
 }
 
 enum Rules {
+    /// Hex 官网 JSON-LD 里的版本字段。规则与回归测试共用同一份，避免两边正则写歪。
+    static let hexVersionPattern = #""softwareVersion"\s*:\s*"([0-9]+\.[0-9]+\.[0-9]+)""#
+    /// Sketch 官网 updates 页的版本标题。只认这个 h2，避免抓到正文里的 "Ghent (2026.4)" 之类。
+    static let sketchVersionPattern = #"<h2 class="detail__title">(20\d\d\.\d+\.\d+)</h2>"#
+
     /// 把一个「官方最新版本号」变成检测结果；本机反而更高时给个说明
     static func verdict(_ app: InstalledApp, latest: String, url: String, releaseDate: Date? = nil,
                         allowBeta: Bool = false) -> Checker.Outcome {
@@ -1442,17 +1432,19 @@ enum Rules {
                                note: note, releaseDate: releaseDate)
     }
 
+    /// 从页面文本里按正则抓版本号，取最大的那个。纯函数，测试可直接喂 HTML。
+    static func versions(in html: String, pattern: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = html as NSString
+        return re.matches(in: html, range: NSRange(location: 0, length: ns.length))
+            .compactMap { m in m.numberOfRanges > 1 ? ns.substring(with: m.range(at: 1)) : nil }
+    }
+
     /// 官网页面里抓版本号
     static func pageRegex(app: InstalledApp, page: String, pattern: String,
                           downloadPage: String, allowBeta: Bool) async -> Checker.Outcome? {
         guard let html = await Net.text(page) else { return nil }
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let ns = html as NSString
-        let found = re.matches(in: html, range: NSRange(location: 0, length: ns.length))
-        var versions: [String] = []
-        for m in found where m.numberOfRanges > 1 {
-            versions.append(ns.substring(with: m.range(at: 1)))
-        }
+        let versions = versions(in: html, pattern: pattern)
         guard let latest = versions.max(by: { Ver.compare($0, $1) == .orderedAscending }) else { return nil }
         return verdict(app, latest: latest, url: downloadPage, allowBeta: allowBeta)
     }
@@ -1561,6 +1553,25 @@ enum Rules {
     }
 
     static let all: [VendorRule] = [
+        // Sketch（com.bohemiancoding.sketch3）：只有 Homebrew cask 一个源，而 cask 是社区
+        // 维护、有 2 小时缓存（2026-12-09：官网/cask 都已 2026.4.2，缓存里还是 4.1 → 误判
+        // 「已是最新」）。官网 updates 页的版本标题是官方一手源，排在 cask 前免等缓存。
+        VendorRule(matches: { $0.bundleId == "com.bohemiancoding.sketch3" }) { app, _, allowBeta in
+            await pageRegex(app: app, page: "https://www.sketch.com/updates/",
+                            pattern: Self.sketchVersionPattern,
+                            downloadPage: "https://www.sketch.com/updates/",
+                            allowBeta: allowBeta)
+        },
+        // Hex（anomaly.hex）：没有 appcast、不在商店、也没有 electron 清单，
+        // 只能落到 Homebrew cask 兜底 —— 但 cask 是社区维护的，官方发了新版后经常滞后
+        // （2026-12-08：官方 3.7.0 已发一周，cask 还停在 3.6.1，导致误报「已是最新」）。
+        // 官网页面直接写着 softwareVersion，官方源优先于社区 cask。
+        VendorRule(matches: { $0.bundleId == "anomaly.hex" }) { app, _, allowBeta in
+            await pageRegex(app: app, page: "https://anoma.ly/hex/",
+                            pattern: Self.hexVersionPattern,
+                            downloadPage: "https://anoma.ly/hex/",
+                            allowBeta: allowBeta)
+        },
         // 扣子桌面端：官网「下载桌面端」是短链，落地到 CDN 的 dmg，文件名里只有构建时间戳、
         // 没有 1.1.x 这种版本号；它自己的更新源（electron-updater）在字节内网域名上，
         // 公网连不上。所以走「官网安装包指纹」这条路。
