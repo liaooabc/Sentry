@@ -902,16 +902,11 @@ struct ContentView: View {
         }
     }
 
-    /// 设置页的底栏：返回 · 版本号 · 关于 · 退出（跟参考图同一套排列）。
+    /// 设置页的底栏：返回 · 关于 · 退出。
     /// 返回用文字胶囊，右边圆钮仍然交给系统玻璃。
     private var settingsFooter: some View {
         HStack(spacing: 8) {
             backCapsule { ui.showSettings = false }
-
-            Text(String(format: L("版本 %@"), updater.currentVersion))
-                .font(.system(size: 10.5))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
 
             Spacer(minLength: 0)
 
