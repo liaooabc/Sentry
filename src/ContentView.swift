@@ -950,43 +950,24 @@ struct ContentView: View {
 
             // 版本 / 检查更新这一行原来在设置页，现在搬到关于页——设置页里就不必再放一份
             aboutSection(L("信息")) {
-                AboutControlRow(symbol: "number", title: L("当前版本")) {
-                    HStack(spacing: 8) {
+                AboutValueRow(symbol: "laptopcomputer", title: L("系统"),
+                              value: macOSName)
+                AboutControlRow(symbol: "number", title: L("当前版本"),
+                                showDivider: hasAvailableUpdate) {
+                    HStack(spacing: 6) {
                         Text("\(updater.currentVersion)（\(appBuild)）")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                        if let page = releasePageURL {
-                            Button(L("发布说明")) { NSWorkspace.shared.open(page) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        } else {
-                            Button(L("检查更新")) { updater.check() }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(updater.isChecking)
-                        }
+                            .fixedSize(horizontal: true, vertical: false)
+                        updateActionView
                     }
                 }
-                AboutValueRow(symbol: "laptopcomputer", title: L("系统"),
-                              value: macOSName, showDivider: hasAvailableUpdate)
-                if case let .available(version, downloadURL, _, hasDMG) = updater.phase {
-                    AboutControlRow(symbol: "square.and.arrow.down",
-                                    title: String(format: L("安装 %@"), version), showDivider: false) {
-                        if hasDMG {
-                            ConfirmingButton(title: L("更新并重启"),
-                                             dialogTitle: String(format: L("现在下载并安装 %@？"), version),
-                                             confirmTitle: L("更新并重启"),
-                                             message: L("会下载安装包、替换当前 App，然后自动重新打开。")) {
-                                updater.install(version: version, downloadURL: downloadURL)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        } else if let url = URL(string: downloadURL) {
-                            Button(L("下载")) { NSWorkspace.shared.open(url) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
+                // 有更新时把「发布说明」放这里：降级为次要入口，不再占主按钮误导成「点它更新」
+                if case let .available(_, _, page, _) = updater.phase, let page = URL(string: page) {
+                    AboutLinkRow(symbol: "doc.text", title: L("发布说明"),
+                                 value: L("在浏览器打开"), showDivider: false) {
+                        NSWorkspace.shared.open(page)
                     }
                 }
             }
@@ -1136,15 +1117,75 @@ struct ContentView: View {
         URL(string: "https://github.com/liaooabc/Sentry/issues")!
     }
 
-    /// 有新版本时，关于页的版本行改显示「发布说明」，顺带把安装行一起露出来
-    private var releasePageURL: URL? {
-        if case let .available(_, _, page, _) = updater.phase { return URL(string: page) }
-        return nil
-    }
-
     private var hasAvailableUpdate: Bool {
         if case .available = updater.phase { return true }
         return false
+    }
+
+    /// 关于页版本行右侧：按自更新状态给明确反馈，别让用户点了「检查更新」却什么都没发生。
+    /// 有更新时主按钮直接是「更新并重启」，不用跳 GitHub 手动下 DMG；发布说明降级到下面。
+    @ViewBuilder
+    private var updateActionView: some View {
+        switch updater.phase {
+        case .checking:
+            Text(L("检查中…"))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        case .upToDate:
+            // 已是最新时这一行空间很紧：绿勾 + 文字 + 按钮三者并排会把文字挤成两行。
+            // 状态本身做成可点（点一下重新检查），去掉重复的按钮，文字稳定单行。
+            Button { updater.check() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.green)
+                    Text(L("已是最新版本"))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            .help(L("检查更新"))
+        case let .available(version, downloadURL, _, hasDMG):
+            if hasDMG {
+                ConfirmingButton(title: L("更新并重启"),
+                                 dialogTitle: String(format: L("现在下载并安装 %@？"), version),
+                                 confirmTitle: L("更新并重启"),
+                                 message: L("会下载安装包、替换当前 App，然后自动重新打开。")) {
+                    updater.install(version: version, downloadURL: downloadURL)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else if let url = URL(string: downloadURL) {
+                Button(L("下载")) { NSWorkspace.shared.open(url) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        case let .downloading(_, progress):
+            Text(String(format: L("下载中 %d%%"), Int(progress * 100)))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        case .installing:
+            Text(L("安装中…"))
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        case let .failed(message):
+            HStack(spacing: 6) {
+                Text(message)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Button(L("重试")) { updater.check() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        case .idle:
+            Button(L("检查更新")) { updater.check() }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
     }
 
     private var topBar: some View {

@@ -99,7 +99,6 @@
 "好" = "OK";
 "现在下载并安装 %@？" = "Download and install %@ now?";
 "会下载安装包、替换当前 App，然后自动重新打开。" = "This downloads the installer, replaces the app, then reopens it automatically.";
-"安装 %@" = "Install %@";
 
 /* ===== Uninstaller ===== */
 "卸载「%@」？" = "Uninstall \"%@\"?";
@@ -226,3 +225,9 @@
 "微信 / 支付宝" = "WeChat / Alipay";
 "微信或支付宝扫码，金额随意。感谢你的支持！" = "Scan with WeChat or Alipay; any amount. Thanks for your support!";
 "好的" = "OK";
+
+/* ===== 关于页：自更新状态反馈 ===== */
+"检查中…" = "Checking…";
+"下载中 %d%%" = "Downloading %d%%";
+"安装中…" = "Installing…";
+"重试" = "Retry";
