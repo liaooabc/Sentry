@@ -62,7 +62,9 @@ final class SelfUpdater: ObservableObject {
         guard !isChecking, !isBusy else { return }
         phase = .checking
         Task { [weak self] in
-            let result = await Net.githubLatestRelease(Self.repo)
+            // 自更新要拿 assets（DMG 下载地址 + sha256 校验和），必须走 API 取完整 release，
+            // 不能走默认那条只返回 tag 的网页跳转捷径，否则 hasDMG 误判成 false、按钮退化成「下载」跳浏览器。
+            let result = await Net.githubLatestRelease(Self.repo, needAssets: true)
             guard let self else { return }
             self.lastChecked = Date()
 

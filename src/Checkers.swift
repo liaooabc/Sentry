@@ -526,7 +526,18 @@ enum Net {
     /// 未认证配额只有 60 次/小时/IP（同一个 Wi-Fi 下几台 Mac 共用），撞墙时要说清原因。
     /// 所以优先走网页跳转（/releases/latest 302 → /releases/tag/vX.Y.Z），普通网页请求不占配额；
     /// 跳转不通才回退 API（带 ETag，没变就 304、不计配额）。
-    static func githubLatestRelease(_ repo: String) async -> Result<[String: Any]?, HTTPError> {
+    /// needAssets=true（自更新）：网页跳转只给 tag、没有 assets，拿不到 DMG 地址和 sha256。
+    /// 必须走 API 取完整对象；API 挂了再退回跳转，至少还能提示「有新版本」（此时按钮退化为「下载」）。
+    /// 默认 false（第三方 App 检测）：只需 tag，优先跳转省 API 配额，保持原样。
+    static func githubLatestRelease(_ repo: String, needAssets: Bool = false) async -> Result<[String: Any]?, HTTPError> {
+        if needAssets {
+            let api = await githubLatestReleaseViaAPI(repo)
+            if case .success(let obj) = api, obj != nil { return api }
+            if let tag = await githubLatestTagViaRedirect(repo) {
+                return .success(["tag_name": tag])
+            }
+            return api
+        }
         if let tag = await githubLatestTagViaRedirect(repo) {
             return .success(["tag_name": tag])
         }
