@@ -504,12 +504,13 @@ final class HoverBarView: NSView {
         }
 
         guard let hit = target else {
-            // 还在页里却没压到行：行间隙、组标题、滚动中行视图正在换，或 app 少时下方那片空白。
-            // 不再原地淡出（那样常卡在两行之间）：宽限过后进入收尾，用同一根弹簧把蓝条
-            // 滑回最后命中那一行，整块盖在一行上再淡出。滚动换行仍给足宽限防闪断。
+            // 还在页里却没压到行：行间隙、组标题，或 app 少时下方那片空白。
+            // 极短宽限只够盖住划过行间隙的一两帧，过后立刻进收尾：蓝条一边沿同一根
+            // 弹簧滑回最后命中行，一边淡出（见 advanceAlpha），全程在动、不停稳再消失。
+            // 滚动换行仍给足宽限防闪断。
             guard shown else { dismiss(); return }
             if missingSince == 0 { missingSince = now }
-            let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.10
+            let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.04
             if now - missingSince < grace { return }
             if !closing {
                 closing = true
@@ -769,20 +770,26 @@ final class HoverBarView: NSView {
         if settled || now - closingSince > 0.6 { dismiss() }
     }
 
-    /// 每帧把 barAlpha 朝目标插值：shown=1 淡入（0.10s），shown=0 淡出（0.08s）。
-    /// alpha 只有这一个写入源，shown 反复翻转只改目标方向、不打断当前进度，
-    /// 所以快速划过、命中/丢失行横跳时淡出也能走完，不再一帧硬切。
+    /// 每帧把 barAlpha 朝目标插值。目标 = shown && !closing：
+    /// 命中行时淡入（0.10s）；划出后一进收尾就淡出（0.15s），与 advanceClose 的
+    /// 滑行并行——蓝条一边滑回最后命中行一边变淡，全程在动，不再「停稳再消失」。
+    /// alpha 只有这一个写入源，目标反复翻转只改方向、不打断当前进度，也不会硬切。
     private func advanceAlpha(dt: TimeInterval) {
-        let target: CGFloat = shown ? 1 : 0
-        let duration: TimeInterval = shown ? 0.10 : 0.08
+        let wantVisible = shown && !closing
+        let target: CGFloat = wantVisible ? 1 : 0
+        let duration: TimeInterval = wantVisible ? 0.10 : 0.15
         if barAlpha < target {
             barAlpha = min(target, barAlpha + CGFloat(dt / duration))
         } else if barAlpha > target {
             barAlpha = max(target, barAlpha - CGFloat(dt / duration))
         }
         block.alphaValue = barAlpha
-        // 淡出到位才隐藏；isHidden 只在这里设 true，别的路径一律经 advanceAlpha。
-        if !shown && barAlpha <= 0.001 {
+        // isHidden 只在这里翻转：淡出到位才藏，重新要显示时立刻取消隐藏。
+        // 收尾期间 shown 一直是 true，鼠标回到行上只会清 closing、不走 !shown 分支，
+        // 所以取消隐藏必须在这一层做，否则淡入时蓝条仍是 hidden 看不见。
+        if wantVisible {
+            block.isHidden = false
+        } else if barAlpha <= 0.001 {
             block.isHidden = true
         }
     }
