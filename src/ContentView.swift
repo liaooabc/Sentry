@@ -298,8 +298,9 @@ final class HoverBarView: NSView {
         block.wantsLayer = true
         // 系统选中蓝，观感接近原来的 .selection 毛玻璃；纯色不触发 backdrop 重绘。
         block.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
-        // 直角长条，贴齐行边缘；不要圆角（那会把蓝底两端切成药丸弧）
-        block.layer?.cornerRadius = 0
+        // 圆角蓝底，贴齐行边缘
+        block.layer?.cornerRadius = 12
+        block.layer?.cornerCurve = .continuous
         block.layer?.masksToBounds = true
         block.autoresizingMask = []
         block.alphaValue = 0
