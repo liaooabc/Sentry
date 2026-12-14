@@ -769,12 +769,12 @@ final class HoverBarView: NSView {
         if settled || now - closingSince > 0.6 { dismiss() }
     }
 
-    /// 每帧把 barAlpha 朝目标插值：shown=1 淡入（0.10s），shown=0 淡出（0.12s）。
+    /// 每帧把 barAlpha 朝目标插值：shown=1 淡入（0.10s），shown=0 淡出（0.08s）。
     /// alpha 只有这一个写入源，shown 反复翻转只改目标方向、不打断当前进度，
     /// 所以快速划过、命中/丢失行横跳时淡出也能走完，不再一帧硬切。
     private func advanceAlpha(dt: TimeInterval) {
         let target: CGFloat = shown ? 1 : 0
-        let duration: TimeInterval = shown ? 0.10 : 0.12
+        let duration: TimeInterval = shown ? 0.10 : 0.08
         if barAlpha < target {
             barAlpha = min(target, barAlpha + CGFloat(dt / duration))
         } else if barAlpha > target {
