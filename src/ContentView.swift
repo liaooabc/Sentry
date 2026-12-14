@@ -968,13 +968,13 @@ struct ContentView: View {
             }
 
             aboutSection(L("反馈")) {
-                AboutLinkRow(symbol: "envelope", title: L("邮件反馈"),
-                             value: "2598492427@qq.com") {
-                    NSWorkspace.shared.open(feedbackMail)
-                }
                 AboutLinkRow(symbol: "link", title: "GitHub",
                              value: L("在浏览器打开")) {
                     NSWorkspace.shared.open(githubIssues)
+                }
+                AboutLinkRow(symbol: "envelope", title: L("邮件反馈"),
+                             value: "2598492427@qq.com") {
+                    NSWorkspace.shared.open(feedbackMail)
                 }
                 AboutLinkRow(symbol: "cup.and.saucer", title: L("请我喝杯咖啡"),
                              value: L("微信 / 支付宝"), showDivider: false) {
