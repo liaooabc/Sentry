@@ -190,6 +190,18 @@ final class RowAnchorStore {
         }
         return nil
     }
+
+    /// 当前页仍挂在屏幕上的行。指针滑到列表外的空白面板时，用它找离指针最近的一行归位。
+    func rows(for page: Int) -> [RowAnchorView] {
+        let prefix = "\(page)#"
+        var result: [RowAnchorView] = []
+        let e = views.objectEnumerator()
+        while let view = e.nextObject() as? RowAnchorView {
+            guard view.window != nil, view.anchorKey.hasPrefix(prefix) else { continue }
+            result.append(view)
+        }
+        return result
+    }
 }
 
 /// 把锚点挂进行里
@@ -281,6 +293,11 @@ final class HoverBarView: NSView {
     private var velocityW: CGFloat = 0
     /// 抓不到行的起始时刻：行间隙、组标题、滚动中行视图正在换，都先按原样停一会儿
     private var missingSince: TimeInterval = 0
+    /// 指针滑到列表外的空白面板（app 少时底部那片）时，蓝条先归位到最近一行、
+    /// 停一小会儿再淡出。这里记着停在哪个锚点、从哪一刻开始停。
+    private weak var parkedRow: RowAnchorView?
+    private var parkedAt: TimeInterval = 0
+    private let parkHold: TimeInterval = 0.20
     /// 上一帧指针在窗口里的位置：用来区分「指针移动」和「内容在滚」
     private var lastPoint: CGPoint?
     /// 上一帧是不是在滚动：用来抓「滚动刚停」的那一瞬间
@@ -489,19 +506,60 @@ final class HoverBarView: NSView {
         }
 
         guard let hit = target else {
-            // 还在页里却没压到行：行间隙、组标题，或者 app 少时下方那片空白。
-            // 滚动刚停（惯性尾巴、行视图还在微调）要给足宽限防闪断；
-            // 静止状态下落到空白区只给很短的宽限（够盖住鼠标移动的单帧丢失），
-            // 否则蓝条会赖在旧行 0.35s 才走——快速在 app 行和空白之间切换时就是卡顿。
-            if shown {
-                if missingSince == 0 { missingSince = now }
-                let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.08
-                if now - missingSince < grace { return }
+            guard shown else { dismiss(); return }
+
+            // 用当前页所有行锚点算出列表的上下边界（窗口坐标）。
+            // 指针滑出这个范围（app 少时底部那片空白面板）和行间隙要区别对待：
+            // 前者归位到最近一行停一下再走，后者只给很短的宽限、别乱跳。
+            let rows = RowAnchorStore.shared.rows(for: page)
+            var listTop = -CGFloat.greatestFiniteMagnitude
+            var listBottom = CGFloat.greatestFiniteMagnitude
+            var nearest: RowAnchorView?
+            var nearestDist = CGFloat.greatestFiniteMagnitude
+            for row in rows {
+                guard row.window != nil else { continue }
+                let r = row.convert(row.bounds, to: nil)
+                guard !r.isNull, r.width > 2, r.height > 2 else { continue }
+                listTop = max(listTop, r.maxY)
+                listBottom = min(listBottom, r.minY)
+                let d = abs(r.midY - inWindow.y)
+                if d < nearestDist { nearestDist = d; nearest = row }
             }
+            let outsideRows = !rows.isEmpty && (inWindow.y > listTop || inWindow.y < listBottom)
+            let scrollingNow = now - lastScrollTime < 0.4
+
+            if outsideRows, !scrollingNow, let row = nearest {
+                // 归位：蓝条快速贴到最近一行（下方就是最底下的 app），停 parkHold 再淡出。
+                // 快速贴合用 approach()，不碰 Y 弹簧的 omega，免得改了换行手感。
+                if parkedRow !== row {
+                    parkedRow = row
+                    parkedAt = now
+                }
+                setHovered(row)
+                let rect = convert(row.convert(row.bounds, to: nil), from: nil)
+                    .insetBy(dx: 0, dy: 1).intersection(bounds)
+                guard !rect.isNull, rect.width > 2, rect.height > 2 else { dismiss(); return }
+                springX = rect.minX
+                springW = rect.width
+                springTargetY = rect.minY
+                springTargetH = rect.height
+                approach(dt: dt)
+                layoutBlock()
+                if now - parkedAt >= parkHold { dismiss() }
+                return
+            }
+
+            // 行间隙、组标题、滚动换行：原地停住，只给短宽限防闪断。
+            parkedRow = nil
+            if missingSince == 0 { missingSince = now }
+            let grace: TimeInterval = scrollingNow ? 0.35 : 0.08
+            if now - missingSince < grace { return }
             dismiss()
             return
         }
         missingSince = 0
+        // 指针回到某一行：取消归位停留，正常跟随
+        parkedRow = nil
 
         let rect = convert(hit.convert(hit.bounds, to: nil), from: nil)
             .insetBy(dx: 0, dy: 1)
@@ -739,6 +797,8 @@ final class HoverBarView: NSView {
         velocityX = 0
         velocityW = 0
         missingSince = 0
+        parkedRow = nil
+        parkedAt = 0
         wasScrolling = false
         guard shown else { return }
         shown = false
