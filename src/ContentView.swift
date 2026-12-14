@@ -489,11 +489,14 @@ final class HoverBarView: NSView {
         }
 
         guard let hit = target else {
-            // 还在页里却没压到行：行间隙、组标题，或者滚动中行视图正在换。
-            // 先原地停住别淡出，超过 0.35s 还是抓不到才收起来
+            // 还在页里却没压到行：行间隙、组标题，或者 app 少时下方那片空白。
+            // 滚动刚停（惯性尾巴、行视图还在微调）要给足宽限防闪断；
+            // 静止状态下落到空白区只给很短的宽限（够盖住鼠标移动的单帧丢失），
+            // 否则蓝条会赖在旧行 0.35s 才走——快速在 app 行和空白之间切换时就是卡顿。
             if shown {
                 if missingSince == 0 { missingSince = now }
-                if now - missingSince < 0.35 { return }
+                let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.08
+                if now - missingSince < grace { return }
             }
             dismiss()
             return
