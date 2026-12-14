@@ -242,8 +242,12 @@ final class HoverBarView: NSView {
     /// 不挂起的话蓝条会跟着鼠标在底层乱跑（视频里那个 bug）。
     private var menuTracking = false
     private var menuObservers: [NSObjectProtocol] = []
-    /// 正在显示（淡入淡出分别由 alphaValue 负责）
+    /// 正在显示。shown 只是「目标状态」，真正的 alpha 由 barAlpha 每帧插值。
     private var shown = false
+    /// 蓝条 alpha 的唯一写入源：每帧朝 shown 对应的目标平滑逼近。
+    /// 不再用 animator()——相邻帧反复命中/丢失行时，后一次 animator 设置会把
+    /// 前一次正在跑的淡出拍到终值，淡出就变成一帧硬切（视频里看到的跳变）。
+    private var barAlpha: CGFloat = 0
     /// 竖直方向的弹簧：位置 + 速度
     private var springY: CGFloat = 0
     private var velocityY: CGFloat = 0
@@ -333,6 +337,7 @@ final class HoverBarView: NSView {
         shown = false
         missingSince = 0
         closing = false
+        barAlpha = 0
         block.alphaValue = 0
         block.isHidden = true
         clearHover()
@@ -368,6 +373,7 @@ final class HoverBarView: NSView {
         shown = false
         missingSince = 0
         closing = false
+        barAlpha = 0
         block.alphaValue = 0
         block.isHidden = true
         velocityY = 0
@@ -457,13 +463,16 @@ final class HoverBarView: NSView {
             suspend()
             return
         }
-        // 菜单跟踪期间完全停手：蓝条已在 didBeginTracking 时收起，
-        // 这里不再读鼠标、不再找行、不再点亮文字，底层列表保持静止。
-        guard !menuTracking else { return }
         let now = ProcessInfo.processInfo.systemUptime
         // dt 卡上限：偶尔卡一帧也不会让弹簧冲出去
         let dt = min(max(now - lastFrameTime, 1.0 / 240.0), 0.05)
         lastFrameTime = now
+        // alpha 每帧朝目标插值。放在所有 early return 之前：freeze / 离开页 /
+        // grace 等待 / 收尾 dismiss 这些路径都照样把淡出走完，不再一帧硬切。
+        advanceAlpha(dt: dt)
+        // 菜单跟踪期间完全停手：蓝条已在 didBeginTracking 时收起，
+        // 这里不再读鼠标、不再找行、不再点亮文字，底层列表保持静止。
+        guard !menuTracking else { return }
 
         // 竖滚中：蓝块原地冻住，这一帧不去找行、不动画、也不碰 SwiftUI。
         // 滚动是主线程最忙的时候（列表还在换行），每帧省一次全锚点遍历和行高亮切换。
@@ -537,10 +546,8 @@ final class HoverBarView: NSView {
             velocityW = 0
             block.isHidden = false
             layoutBlock()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.10
-                self.block.animator().alphaValue = 1
-            }
+            // alpha 由 advanceAlpha 每帧淡入（目标随 shown=1）；这里不再触发 animator，
+            // 避免和 dismiss 的淡出动画互相打断导致硬切。
             return
         }
 
@@ -762,6 +769,24 @@ final class HoverBarView: NSView {
         if settled || now - closingSince > 0.6 { dismiss() }
     }
 
+    /// 每帧把 barAlpha 朝目标插值：shown=1 淡入（0.10s），shown=0 淡出（0.12s）。
+    /// alpha 只有这一个写入源，shown 反复翻转只改目标方向、不打断当前进度，
+    /// 所以快速划过、命中/丢失行横跳时淡出也能走完，不再一帧硬切。
+    private func advanceAlpha(dt: TimeInterval) {
+        let target: CGFloat = shown ? 1 : 0
+        let duration: TimeInterval = shown ? 0.10 : 0.12
+        if barAlpha < target {
+            barAlpha = min(target, barAlpha + CGFloat(dt / duration))
+        } else if barAlpha > target {
+            barAlpha = max(target, barAlpha - CGFloat(dt / duration))
+        }
+        block.alphaValue = barAlpha
+        // 淡出到位才隐藏；isHidden 只在这里设 true，别的路径一律经 advanceAlpha。
+        if !shown && barAlpha <= 0.001 {
+            block.isHidden = true
+        }
+    }
+
     private func dismiss() {
         clearHover()
         closing = false
@@ -774,15 +799,8 @@ final class HoverBarView: NSView {
         velocityW = 0
         missingSince = 0
         wasScrolling = false
-        guard shown else { return }
+        // 只翻目标；alpha 淡出、isHidden 收起都交给 advanceAlpha 逐帧完成。
         shown = false
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.12
-            self.block.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, !self.shown else { return }
-            self.block.isHidden = true
-        })
     }
 }
 
