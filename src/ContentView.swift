@@ -295,13 +295,14 @@ final class HoverBarView: NSView {
     init(page: Int) {
         self.page = page
         super.init(frame: .zero)
-        block.wantsLayer = true
         // 系统选中蓝，观感接近原来的 .selection 毛玻璃；纯色不触发 backdrop 重绘。
-        block.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
-        // 圆角蓝底，贴齐行边缘
-        block.layer?.cornerRadius = 12
-        block.layer?.cornerCurve = .continuous
-        block.layer?.masksToBounds = true
+        // 用 CAShapeLayer 而不是 cornerRadius：横滑后蓝底一端会被推到面板最右，
+        // 贴边那侧若还是圆弧就会顶着面板边缘露出来；改成贴边走直角、其余保留圆角。
+        block.wantsLayer = true
+        let shape = CAShapeLayer()
+        shape.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+        shape.lineWidth = 0
+        block.layer = shape
         block.autoresizingMask = []
         block.alphaValue = 0
         block.isHidden = true
@@ -523,7 +524,7 @@ final class HoverBarView: NSView {
             velocityX = 0
             velocityW = 0
             block.isHidden = false
-            block.frame = CGRect(x: springX, y: springY, width: springW, height: springH)
+            layoutBlock()
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.10
                 self.block.animator().alphaValue = 1
@@ -614,7 +615,52 @@ final class HoverBarView: NSView {
         // 横滑进行中直接跟手（拖拽不能有滞后），其余走硬弹簧摊平一帧的跳变。
         advanceHorizontal(dt: dt, targetX: rect.minX, targetW: rect.width,
                           direct: now < horizontalUntil)
-        block.frame = CGRect(x: springX, y: springY, width: springW, height: springH)
+        layoutBlock()
+    }
+
+    /// 摆蓝底：贴到面板边缘的那一侧切直角，其余保留圆角。
+    /// 横滑时行会被推到面板右边、右缘正好压在面板边界上，那里再来一段圆弧
+    /// 就成了「半截药丸贴在墙上」，看着像溢出；未贴边的左端维持圆角不变。
+    private func layoutBlock() {
+        let w = springW, h = springH
+        let radius: CGFloat = 12
+        // 行右缘被面板裁到 bounds.maxX → 右端贴边；同理左端。
+        // 左右各自上下两角用同一半径，所以不必操心 backing layer 的 y 轴朝向。
+        let rightFlush = springX + w >= bounds.maxX - 0.5
+        let leftFlush = springX <= bounds.minX + 0.5
+        let leftR: CGFloat = leftFlush ? 0 : radius
+        let rightR: CGFloat = rightFlush ? 0 : radius
+
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 0, y: leftR))
+        p.addLine(to: CGPoint(x: 0, y: h - leftR))
+        if leftR > 0 {
+            p.addArc(tangent1End: CGPoint(x: 0, y: h), tangent2End: CGPoint(x: leftR, y: h), radius: leftR)
+        } else {
+            p.addLine(to: CGPoint(x: 0, y: h))
+        }
+        p.addLine(to: CGPoint(x: w - rightR, y: h))
+        if rightR > 0 {
+            p.addArc(tangent1End: CGPoint(x: w, y: h), tangent2End: CGPoint(x: w, y: h - rightR), radius: rightR)
+        } else {
+            p.addLine(to: CGPoint(x: w, y: h))
+        }
+        p.addLine(to: CGPoint(x: w, y: rightR))
+        if rightR > 0 {
+            p.addArc(tangent1End: CGPoint(x: w, y: 0), tangent2End: CGPoint(x: w - rightR, y: 0), radius: rightR)
+        } else {
+            p.addLine(to: CGPoint(x: w, y: 0))
+        }
+        p.addLine(to: CGPoint(x: leftR, y: 0))
+        if leftR > 0 {
+            p.addArc(tangent1End: CGPoint(x: 0, y: 0), tangent2End: CGPoint(x: 0, y: leftR), radius: leftR)
+        } else {
+            p.addLine(to: CGPoint(x: 0, y: 0))
+        }
+        p.closeSubpath()
+
+        block.frame = CGRect(x: springX, y: springY, width: w, height: h)
+        (block.layer as? CAShapeLayer)?.path = p
     }
 
     /// 横向跟随：行锚点的 x/w 变了（横滑出按钮、页面级横移、行宽变化）就贴过去。
