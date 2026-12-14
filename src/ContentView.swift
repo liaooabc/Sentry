@@ -512,7 +512,7 @@ final class HoverBarView: NSView {
                 // 这种情况下蓝条本来就滞后，再演「停一下」只会显得怪。
                 // 两个护栏：滚动刚停仍走原宽限防换行闪断；连续丢行不足 30ms 算行间隙，
                 // 也不切快速通道，免得划过行间隙时蓝条闪一下。
-                let fastPass = pointerSpeed > 900
+                let fastPass = pointerSpeed > 1800
                     && now - lastScrollTime > 0.4
                     && now - missingSince > 0.03
                 let grace: TimeInterval = fastPass ? 0 : (now - lastScrollTime < 0.4 ? 0.35 : 0.10)
