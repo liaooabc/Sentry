@@ -281,12 +281,12 @@ final class HoverBarView: NSView {
     private var velocityW: CGFloat = 0
     /// 抓不到行的起始时刻：行间隙、组标题、滚动中行视图正在换，都先按原样停一会儿
     private var missingSince: TimeInterval = 0
+    /// 收尾中：指针离开行后，蓝条正滑回「最后命中那一行」再淡出。
+    /// 直接 dismiss 会在弹簧还没追上时原地淡出，恰好卡在两行之间 —— 就是用户看到的怪异感。
+    private var closing = false
+    private var closingSince: TimeInterval = 0
     /// 上一帧指针在窗口里的位置：用来区分「指针移动」和「内容在滚」
     private var lastPoint: CGPoint?
-    /// 指针速度（pt/s，EMA 平滑）：快速经过 app 行冲进空白面板时，
-    /// 蓝条就地淡出、不再等宽限（那种情况下停留/滑行反而显得怪）。
-    private var pointerSpeed: CGFloat = 0
-    private var lastPointTime: TimeInterval = 0
     /// 上一帧是不是在滚动：用来抓「滚动刚停」的那一瞬间
     private var wasScrolling = false
     /// 在这个时刻之前，对齐一律走快速贴合（滚动刚停的收尾）
@@ -332,6 +332,7 @@ final class HoverBarView: NSView {
         stopTimer()
         shown = false
         missingSince = 0
+        closing = false
         block.alphaValue = 0
         block.isHidden = true
         clearHover()
@@ -366,6 +367,7 @@ final class HoverBarView: NSView {
         guard shown || !block.isHidden else { return }
         shown = false
         missingSince = 0
+        closing = false
         block.alphaValue = 0
         block.isHidden = true
         velocityY = 0
@@ -475,17 +477,7 @@ final class HoverBarView: NSView {
         let point = convert(inWindow, from: nil)
         // 阈值放得很小：鼠标慢慢挪也算「动了」，不然慢速划过时会变成瞬移，一快一慢
         let pointerMoved = lastPoint.map { hypot(point.x - $0.x, point.y - $0.y) > 0.1 } ?? true
-        // 指针速度做 EMA 平滑：单帧抖动不会误判成快速经过。
-        // 只认连续两帧的间隔，卡顿时用旧值不算速度（那不是用户甩鼠标）。
-        if let prev = lastPoint, lastPointTime > 0 {
-            let elapsed = now - lastPointTime
-            if elapsed > 0, elapsed < 0.12 {
-                let instant = hypot(point.x - prev.x, point.y - prev.y) / elapsed
-                pointerSpeed = pointerSpeed * 0.55 + instant * 0.45
-            }
-        }
         lastPoint = point
-        lastPointTime = now
 
         // 指针离开整页：这才是真的离开
         guard bounds.contains(point) else {
@@ -504,24 +496,21 @@ final class HoverBarView: NSView {
 
         guard let hit = target else {
             // 还在页里却没压到行：行间隙、组标题、滚动中行视图正在换，或 app 少时下方那片空白。
-            // 蓝条就停在最后命中的那一行、原地淡出——跟着鼠标划过的行走，不做归位、
-            // 也不跳到别的行。滚动刚停给足宽限防闪断；静止时短宽限，免得赖着不走。
-            if shown {
-                if missingSince == 0 { missingSince = now }
-                // 快速划过（一路扫过 app 行冲进空白）就地淡出，不等宽限：
-                // 这种情况下蓝条本来就滞后，再演「停一下」只会显得怪。
-                // 两个护栏：滚动刚停仍走原宽限防换行闪断；连续丢行不足 30ms 算行间隙，
-                // 也不切快速通道，免得划过行间隙时蓝条闪一下。
-                let fastPass = pointerSpeed > 1800
-                    && now - lastScrollTime > 0.4
-                    && now - missingSince > 0.03
-                let grace: TimeInterval = fastPass ? 0 : (now - lastScrollTime < 0.4 ? 0.35 : 0.10)
-                if now - missingSince < grace { return }
+            // 不再原地淡出（那样常卡在两行之间）：宽限过后进入收尾，用同一根弹簧把蓝条
+            // 滑回最后命中那一行，整块盖在一行上再淡出。滚动换行仍给足宽限防闪断。
+            guard shown else { dismiss(); return }
+            if missingSince == 0 { missingSince = now }
+            let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.10
+            if now - missingSince < grace { return }
+            if !closing {
+                closing = true
+                closingSince = now
             }
-            dismiss()
+            advanceClose(dt: dt, now: now)
             return
         }
         missingSince = 0
+        closing = false
 
         let rect = convert(hit.convert(hit.bounds, to: nil), from: nil)
             .insetBy(dx: 0, dy: 1)
@@ -749,8 +738,33 @@ final class HoverBarView: NSView {
         if box?.on != true { box?.on = true }
     }
 
+    /// 收尾：指针离开行后，蓝条沿弹簧滑到「最后命中那一行」再淡出。
+    /// 弹簧参数与跟随完全一致（omega=19, zeta=0.82），只是不再更新目标 ——
+    /// 目标停在离开前那一行的 rect，所以蓝条会稳稳盖住一整行，不会卡在行间隙消失。
+    private func advanceClose(dt: TimeInterval, now: TimeInterval) {
+        let omega: CGFloat = 19
+        let zeta: CGFloat = 0.82
+        velocityY += (omega * omega * (springTargetY - springY) - 2 * zeta * omega * velocityY) * dt
+        springY += velocityY * dt
+        if abs(springTargetY - springY) < 0.2, abs(velocityY) < 4 {
+            springY = springTargetY
+            velocityY = 0
+        }
+        velocityH += (omega * omega * (springTargetH - springH) - 2 * zeta * omega * velocityH) * dt
+        springH += velocityH * dt
+        if abs(springTargetH - springH) < 0.2, abs(velocityH) < 4 {
+            springH = springTargetH
+            velocityH = 0
+        }
+        layoutBlock()
+        // 到位即淡出；0.6s 兜底，防止极端情况下弹簧迟迟不到位、蓝条赖着不走
+        let settled = springY == springTargetY && springH == springTargetH
+        if settled || now - closingSince > 0.6 { dismiss() }
+    }
+
     private func dismiss() {
         clearHover()
+        closing = false
         velocityY = 0
         velocityH = 0
         lastTargetY = .nan
