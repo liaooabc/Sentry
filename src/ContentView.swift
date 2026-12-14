@@ -456,6 +456,15 @@ final class HoverBarView: NSView {
         let dt = min(max(now - lastFrameTime, 1.0 / 240.0), 0.05)
         lastFrameTime = now
 
+        // 横滑中（左右滑出「忽略 / 已是最新」按钮）：蓝底让路，不追被推开的行。
+        // 追行要每帧改毛玻璃的 frame → 触发实时重绘，跟系统滑按钮动画抢主线程，一起掉帧。
+        // dismiss 后 shown=false，手势结束的下一帧会自然走下面的 !shown 分支淡入回当前行。
+        if now < horizontalUntil {
+            if shown { dismiss() }
+            lastPoint = nil
+            return
+        }
+
         // 竖滚中：蓝块原地冻住，这一帧不去找行、不动画、也不碰 SwiftUI。
         // 滚动是主线程最忙的时候（列表还在换行），每帧省一次全锚点遍历和行高亮切换。
         // 横滑例外：那是在滑开行、行本身在横移，冻住就会错位（见 horizontalUntil）
@@ -614,25 +623,14 @@ final class HoverBarView: NSView {
                 }
             }
         }
-        advanceHorizontal(dt: dt, targetX: rect.minX, targetW: rect.width,
-                          direct: now < horizontalUntil)
+        advanceHorizontal(dt: dt, targetX: rect.minX, targetW: rect.width)
         block.frame = CGRect(x: springX, y: springY, width: springW, height: springH)
     }
 
-    /// 横向跟随：连续横滑时直接跟（拖拽不能有滞后），其余时候走一根很硬的弹簧。
-    ///
-    /// 为什么不能一直直接赋值：行被滑开的那一瞬锚点会 `x14 w336 → x126 w238` 一帧跳过去，
-    /// 直接赋值看着就是「预选框啪地跳一下」；也不能一直写死 —— 那行内容滑走后
-    /// 预选框还停在原地，滑出来的按钮被压在蓝块底下，就是「跟不好」。
-    private func advanceHorizontal(dt: TimeInterval, targetX: CGFloat, targetW: CGFloat, direct: Bool) {
+    /// 横向跟随：行锚点的 x/w 变了（页面级横移、行宽变化）时用一根很硬的弹簧贴过去。
+    /// 左右滑出按钮那 0.5 秒蓝底已整体让路（见 tick 里的 horizontalUntil 分支），不再逐帧追行。
+    private func advanceHorizontal(dt: TimeInterval, targetX: CGFloat, targetW: CGFloat) {
         if !springX.isFinite {
-            springX = targetX
-            springW = targetW
-            velocityX = 0
-            velocityW = 0
-            return
-        }
-        if direct {
             springX = targetX
             springW = targetW
             velocityX = 0
