@@ -283,6 +283,10 @@ final class HoverBarView: NSView {
     private var missingSince: TimeInterval = 0
     /// 上一帧指针在窗口里的位置：用来区分「指针移动」和「内容在滚」
     private var lastPoint: CGPoint?
+    /// 指针速度（pt/s，EMA 平滑）：快速经过 app 行冲进空白面板时，
+    /// 蓝条就地淡出、不再等宽限（那种情况下停留/滑行反而显得怪）。
+    private var pointerSpeed: CGFloat = 0
+    private var lastPointTime: TimeInterval = 0
     /// 上一帧是不是在滚动：用来抓「滚动刚停」的那一瞬间
     private var wasScrolling = false
     /// 在这个时刻之前，对齐一律走快速贴合（滚动刚停的收尾）
@@ -471,7 +475,17 @@ final class HoverBarView: NSView {
         let point = convert(inWindow, from: nil)
         // 阈值放得很小：鼠标慢慢挪也算「动了」，不然慢速划过时会变成瞬移，一快一慢
         let pointerMoved = lastPoint.map { hypot(point.x - $0.x, point.y - $0.y) > 0.1 } ?? true
+        // 指针速度做 EMA 平滑：单帧抖动不会误判成快速经过。
+        // 只认连续两帧的间隔，卡顿时用旧值不算速度（那不是用户甩鼠标）。
+        if let prev = lastPoint, lastPointTime > 0 {
+            let elapsed = now - lastPointTime
+            if elapsed > 0, elapsed < 0.12 {
+                let instant = hypot(point.x - prev.x, point.y - prev.y) / elapsed
+                pointerSpeed = pointerSpeed * 0.55 + instant * 0.45
+            }
+        }
         lastPoint = point
+        lastPointTime = now
 
         // 指针离开整页：这才是真的离开
         guard bounds.contains(point) else {
@@ -494,7 +508,14 @@ final class HoverBarView: NSView {
             // 也不跳到别的行。滚动刚停给足宽限防闪断；静止时短宽限，免得赖着不走。
             if shown {
                 if missingSince == 0 { missingSince = now }
-                let grace: TimeInterval = now - lastScrollTime < 0.4 ? 0.35 : 0.10
+                // 快速划过（一路扫过 app 行冲进空白）就地淡出，不等宽限：
+                // 这种情况下蓝条本来就滞后，再演「停一下」只会显得怪。
+                // 两个护栏：滚动刚停仍走原宽限防换行闪断；连续丢行不足 30ms 算行间隙，
+                // 也不切快速通道，免得划过行间隙时蓝条闪一下。
+                let fastPass = pointerSpeed > 900
+                    && now - lastScrollTime > 0.4
+                    && now - missingSince > 0.03
+                let grace: TimeInterval = fastPass ? 0 : (now - lastScrollTime < 0.4 ? 0.35 : 0.10)
                 if now - missingSince < grace { return }
             }
             dismiss()
