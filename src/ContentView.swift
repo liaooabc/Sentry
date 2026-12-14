@@ -223,14 +223,17 @@ struct RowAnchor: NSViewRepresentable {
 /// 滚动时行视图的坐标是滞后的，按它去追行只会得到「一帧一个行」的乱跳；
 /// 所以滚动期间（含惯性）蓝块原地不动，滚动停下后再滑到指针下那一行。
 ///
-/// 横向（左右滑出按钮）反过来：行在横移，蓝块必须跟着行内容走 ——
-/// 不跟的话滑出来的按钮会被压在蓝块底下、行内容跑到框外面。但「跟」也分两种：
-/// 手势进行中直接跟（拖拽不能有滞后），其它时候（行自己滑开/弹回）走一根硬弹簧，
-/// 把一帧 112pt 的跳变摊成 70ms 的位移，看起来是「滑过去」而不是「跳过去」。
+/// 横向（左右滑出按钮）反过来：行在横移，蓝块必须全程跟着行内容走 ——
+/// 不跟的话滑出来的按钮会被压在蓝块底下、行内容跑到框外面。用一根很硬的弹簧贴过去，
+/// 把一帧 112pt 的跳变摊成 ~70ms 的位移，连续横滑时几乎看不出滞后。
+/// 蓝块用纯色 layer 而非毛玻璃：横滑时每帧改 frame 不会触发 backdrop 重绘，
+/// 才能既不掉帧、又不消失、又不冻住地跟着走。
 final class HoverBarView: NSView {
     /// 真正那块蓝底。外层视图的 frame 归 SwiftUI 管（铺满整页），
     /// 这一块的 frame 由我们每帧自己摆——否则 SwiftUI 每次布局都会把它拉回整页
-    private let block = NSVisualEffectView()
+    // 纯色选中蓝：毛玻璃 NSVisualEffectView 每帧改 frame 会实时重绘 backdrop，
+    // 横滑时跟系统滑按钮动画抢主线程 → 掉帧。纯色 layer 改 frame 只是合成，不重绘。
+    private let block = NSView()
     private let page: Int
     private var timer: Timer?
     private var scrollMonitor: Any?
@@ -292,11 +295,9 @@ final class HoverBarView: NSView {
     init(page: Int) {
         self.page = page
         super.init(frame: .zero)
-        block.material = .selection
-        block.blendingMode = .withinWindow
-        block.state = .active
-        block.isEmphasized = true
         block.wantsLayer = true
+        // 系统选中蓝，观感接近原来的 .selection 毛玻璃；纯色不触发 backdrop 重绘。
+        block.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
         block.layer?.cornerRadius = 12
         block.layer?.cornerCurve = .continuous
         block.layer?.masksToBounds = true
@@ -456,19 +457,10 @@ final class HoverBarView: NSView {
         let dt = min(max(now - lastFrameTime, 1.0 / 240.0), 0.05)
         lastFrameTime = now
 
-        // 横滑中（左右滑出「忽略 / 已是最新」按钮）：蓝底原地冻住，不追被推开的行。
-        // 追行要每帧改毛玻璃的 frame → 触发实时重绘，跟系统滑按钮动画抢主线程，一起掉帧。
-        // 冻住则 frame 一帧都不动：既不掉帧，蓝底也不会「滑一下消失、弹完按钮又冒出来」地闪。
-        // 手势结束后行弹回，下一帧走正常弹簧平滑贴回去（不是淡入，没有闪断）。
-        if now < horizontalUntil {
-            if shown { freeze() }
-            lastPoint = nil
-            return
-        }
-
         // 竖滚中：蓝块原地冻住，这一帧不去找行、不动画、也不碰 SwiftUI。
         // 滚动是主线程最忙的时候（列表还在换行），每帧省一次全锚点遍历和行高亮切换。
-        if shown, now - lastScrollTime < 0.15 {
+        // 横滑例外：那是在滑开行、行本身在横移，冻住就停在旧行不跟随（见 horizontalUntil）。
+        if shown, now - lastScrollTime < 0.15, now >= horizontalUntil {
             freeze()
             return
         }
@@ -618,14 +610,17 @@ final class HoverBarView: NSView {
                 }
             }
         }
-        advanceHorizontal(dt: dt, targetX: rect.minX, targetW: rect.width)
+        // 横滑进行中直接跟手（拖拽不能有滞后），其余走硬弹簧摊平一帧的跳变。
+        advanceHorizontal(dt: dt, targetX: rect.minX, targetW: rect.width,
+                          direct: now < horizontalUntil)
         block.frame = CGRect(x: springX, y: springY, width: springW, height: springH)
     }
 
-    /// 横向跟随：行锚点的 x/w 变了（页面级横移、行宽变化）时用一根很硬的弹簧贴过去。
-    /// 左右滑出按钮那 0.5 秒蓝底原地冻住（见 tick 里的 horizontalUntil 分支），不逐帧追行。
-    private func advanceHorizontal(dt: TimeInterval, targetX: CGFloat, targetW: CGFloat) {
-        if !springX.isFinite {
+    /// 横向跟随：行锚点的 x/w 变了（横滑出按钮、页面级横移、行宽变化）就贴过去。
+    /// 横滑进行中（有连续横滑事件）直接赋值 —— 那会儿是手指在拖，滞后就是错位；
+    /// 其余时候走一根很硬的弹簧，把一帧 112pt 的跳变摊成 ~70ms 位移，看着是滑过去。
+    private func advanceHorizontal(dt: TimeInterval, targetX: CGFloat, targetW: CGFloat, direct: Bool) {
+        if !springX.isFinite || direct {
             springX = targetX
             springW = targetW
             velocityX = 0
@@ -649,7 +644,7 @@ final class HoverBarView: NSView {
     }
 
     /// 冻住蓝底：速度归零、目标设为当前值，这一帧 frame 一动不动。
-    /// 手势中（竖滚 / 横滑出按钮）用，省掉毛玻璃逐帧重绘，又不让蓝底闪没。
+    /// 只用于竖滚（行在换、跟着跑会一帧跳一行）；横滑要跟随，不走这里。
     private func freeze() {
         velocityY = 0
         velocityH = 0
