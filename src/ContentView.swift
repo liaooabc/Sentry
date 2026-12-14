@@ -570,15 +570,26 @@ final class HoverBarView: NSView {
             || now - lastScrollTime < 0.15
         lastTargetY = rect.minY
         if pointerMoved {
-            // 指针自己在动：每帧直接贴到当前命中行，不判断速度、不走弹簧。
-            // 从上往下滑时逐个 app 依次经过；没有弹簧滞后，也就没有「追不上」的卡顿。
+            // 指针自己在动：弹簧滑过去，这是手感最好的那种
             wasScrolling = false
+            let omega: CGFloat = 19
+            let zeta: CGFloat = 0.82
             springTargetY = rect.minY
+            velocityY += (omega * omega * (springTargetY - springY) - 2 * zeta * omega * velocityY) * dt
+            springY += velocityY * dt
+            if abs(springTargetY - springY) < 0.2, abs(velocityY) < 4 {
+                springY = springTargetY
+                velocityY = 0
+            }
+            // 高度跟着 y 用同一根弹簧：滑进/滑出展开行时整块一起长/缩，
+            // 不再出现「y 还在上一行、高度已经是新行的」那种往上冒的方块
             springTargetH = rect.height
-            springY = rect.minY
-            springH = rect.height
-            velocityY = 0
-            velocityH = 0
+            velocityH += (omega * omega * (springTargetH - springH) - 2 * zeta * omega * velocityH) * dt
+            springH += velocityH * dt
+            if abs(springTargetH - springH) < 0.2, abs(velocityH) < 4 {
+                springH = springTargetH
+                velocityH = 0
+            }
         } else if scrolling {
             // 正在滚（含惯性）：原地冻住。跟着行跑必然要在换行时跳一整行，滚得越快跳得越密
             wasScrolling = true
