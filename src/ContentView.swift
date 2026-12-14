@@ -297,7 +297,7 @@ final class HoverBarView: NSView {
     /// 停一小会儿再淡出。这里记着停在哪个锚点、从哪一刻开始停。
     private weak var parkedRow: RowAnchorView?
     private var parkedAt: TimeInterval = 0
-    private let parkHold: TimeInterval = 0.20
+    private let parkHold: TimeInterval = 0.05
     /// 上一帧指针在窗口里的位置：用来区分「指针移动」和「内容在滚」
     private var lastPoint: CGPoint?
     /// 上一帧是不是在滚动：用来抓「滚动刚停」的那一瞬间
