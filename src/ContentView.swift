@@ -456,25 +456,20 @@ final class HoverBarView: NSView {
         let dt = min(max(now - lastFrameTime, 1.0 / 240.0), 0.05)
         lastFrameTime = now
 
-        // 横滑中（左右滑出「忽略 / 已是最新」按钮）：蓝底让路，不追被推开的行。
+        // 横滑中（左右滑出「忽略 / 已是最新」按钮）：蓝底原地冻住，不追被推开的行。
         // 追行要每帧改毛玻璃的 frame → 触发实时重绘，跟系统滑按钮动画抢主线程，一起掉帧。
-        // dismiss 后 shown=false，手势结束的下一帧会自然走下面的 !shown 分支淡入回当前行。
+        // 冻住则 frame 一帧都不动：既不掉帧，蓝底也不会「滑一下消失、弹完按钮又冒出来」地闪。
+        // 手势结束后行弹回，下一帧走正常弹簧平滑贴回去（不是淡入，没有闪断）。
         if now < horizontalUntil {
-            if shown { dismiss() }
+            if shown { freeze() }
             lastPoint = nil
             return
         }
 
         // 竖滚中：蓝块原地冻住，这一帧不去找行、不动画、也不碰 SwiftUI。
         // 滚动是主线程最忙的时候（列表还在换行），每帧省一次全锚点遍历和行高亮切换。
-        // 横滑例外：那是在滑开行、行本身在横移，冻住就会错位（见 horizontalUntil）
-        if shown, now - lastScrollTime < 0.15, now >= horizontalUntil {
-            velocityY = 0
-            velocityH = 0
-            velocityX = 0
-            velocityW = 0
-            springTargetY = springY
-            springTargetH = springH
+        if shown, now - lastScrollTime < 0.15 {
+            freeze()
             return
         }
 
@@ -628,7 +623,7 @@ final class HoverBarView: NSView {
     }
 
     /// 横向跟随：行锚点的 x/w 变了（页面级横移、行宽变化）时用一根很硬的弹簧贴过去。
-    /// 左右滑出按钮那 0.5 秒蓝底已整体让路（见 tick 里的 horizontalUntil 分支），不再逐帧追行。
+    /// 左右滑出按钮那 0.5 秒蓝底原地冻住（见 tick 里的 horizontalUntil 分支），不逐帧追行。
     private func advanceHorizontal(dt: TimeInterval, targetX: CGFloat, targetW: CGFloat) {
         if !springX.isFinite {
             springX = targetX
@@ -651,6 +646,17 @@ final class HoverBarView: NSView {
             springW = targetW
             velocityW = 0
         }
+    }
+
+    /// 冻住蓝底：速度归零、目标设为当前值，这一帧 frame 一动不动。
+    /// 手势中（竖滚 / 横滑出按钮）用，省掉毛玻璃逐帧重绘，又不让蓝底闪没。
+    private func freeze() {
+        velocityY = 0
+        velocityH = 0
+        velocityX = 0
+        velocityW = 0
+        springTargetY = springY
+        springTargetH = springH
     }
 
     /// 停滚后立刻贴合：指数收敛，约 4 帧（~70ms）到位。
