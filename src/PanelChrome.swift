@@ -133,13 +133,12 @@ final class ScanPhase: ObservableObject {
     /// 点状加载圈动画：平均约 1.2 圈/秒，叠加正弦摆动让转速时快时慢
     /// （约 0.35～1.9 圈/秒），同时整体按呼吸节奏放大—缩小。
     /// 收尾淡出开始时把角度和缩放冻结在当前值，回空闲后归零/还原。
-    /// 放慢到平均 0.5 圈/秒左右、呼吸周期 1.9 秒：之前 1.2 圈/秒 + 0.9 秒
-    /// 一缩一放太急，像抽动而不是呼吸。摆动幅值 40° 配合 1.9 秒周期，
-    /// 转速在约 0.13～0.87 圈/秒之间平缓起伏。
+    /// 呼吸与转速共用同一个周期：放大时转慢、缩小时转快。
+    /// 速度 = 基础 - k·sinθ（最大缩放处最慢、最小缩放处最快），
+    /// 配合 1.9 秒周期，平均约 0.5 圈/秒、范围约 0.13～0.87 圈/秒。
     private static let spinDegPerSec: Double = 180
     private static let spinWobbleDeg: Double = 40
-    private static let spinWobblePeriod: TimeInterval = 1.9
-    private static let pulsePeriod: TimeInterval = 1.9
+    private static let breathPeriod: TimeInterval = 1.9
     private static let pulseAmp: Double = 0.17
     private var spinFrozen: Double = 0
     private var scaleFrozen: Double = 1
@@ -150,9 +149,12 @@ final class ScanPhase: ObservableObject {
         if fadingOut { return (spinFrozen, scaleFrozen) }
         guard let started else { return (0, 1) }
         let e = max(0, now.timeIntervalSince(started))
+        let theta = 2 * .pi * e / Self.breathPeriod
+        // 相位对齐：scale = 1 + amp·sinθ（θ=π/2 最大、3π/2 最小），
+        // 角度取 cosθ 项使转速 = 基础 - k·sinθ —— 放大到顶时最慢、缩到底时最快。
         let angle = e * Self.spinDegPerSec
-            + Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
-        let scale = 1 + Self.pulseAmp * sin(2 * .pi * e / Self.pulsePeriod)
+            + Self.spinWobbleDeg * (cos(theta) - 1)
+        let scale = 1 + Self.pulseAmp * sin(theta)
         return (angle, scale)
     }
 
@@ -195,9 +197,10 @@ final class ScanPhase: ObservableObject {
             // 加载圈在淡出开始时冻结在当前角度与缩放，别在淡出途中突然跳回去
             if let started = self.started {
                 let e = max(0, Date().timeIntervalSince(started))
+                let theta = 2 * .pi * e / Self.breathPeriod
                 self.spinFrozen = e * Self.spinDegPerSec
-                    + Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
-                self.scaleFrozen = 1 + Self.pulseAmp * sin(2 * .pi * e / Self.pulsePeriod)
+                    + Self.spinWobbleDeg * (cos(theta) - 1)
+                self.scaleFrozen = 1 + Self.pulseAmp * sin(theta)
             }
             // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
             self.fadingOut = true
