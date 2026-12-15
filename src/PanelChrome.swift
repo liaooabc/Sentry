@@ -133,11 +133,12 @@ final class ScanPhase: ObservableObject {
     /// 点状加载圈动画：平均约 1.2 圈/秒，叠加正弦摆动让转速时快时慢
     /// （约 0.35～1.9 圈/秒），同时整体按呼吸节奏放大—缩小。
     /// 收尾淡出开始时把角度和缩放冻结在当前值，回空闲后归零/还原。
-    /// 呼吸与转速共用同一个周期：放大时转慢、缩小时转快。
-    /// 速度 = 基础 - k·sinθ（最大缩放处最慢、最小缩放处最快），
-    /// 配合 1.9 秒周期，平均约 0.5 圈/秒、范围约 0.13～0.87 圈/秒。
-    private static let spinDegPerSec: Double = 180
-    private static let spinWobbleDeg: Double = 40
+    /// 呼吸与转速共用同一个周期，想做「流光」感：
+    /// 放大过程慢转、缩小过程快转（速度 = 基础 - k·cosθ，
+    /// θ 在 0→π/2 是放大、π/2→3π/2 是缩小）。
+    /// 1.9 秒一个呼吸周期，转速约 0.05～0.9 圈/秒，收缩中段最快。
+    private static let spinDegPerSec: Double = 170
+    private static let spinWobbleDeg: Double = 46
     private static let breathPeriod: TimeInterval = 1.9
     private static let pulseAmp: Double = 0.17
     private var spinFrozen: Double = 0
@@ -150,10 +151,11 @@ final class ScanPhase: ObservableObject {
         guard let started else { return (0, 1) }
         let e = max(0, now.timeIntervalSince(started))
         let theta = 2 * .pi * e / Self.breathPeriod
-        // 相位对齐：scale = 1 + amp·sinθ（θ=π/2 最大、3π/2 最小），
-        // 角度取 cosθ 项使转速 = 基础 - k·sinθ —— 放大到顶时最慢、缩到底时最快。
+        // scale = 1 + amp·sinθ：θ 0→π/2 放大、π/2→3π/2 缩小。
+        // 角度取 -sinθ 项 → 转速 = 基础 - k·cosθ：
+        // 放大阶段（cos>0）慢转，缩小阶段（cos<0）快转，收缩中段最快。
         let angle = e * Self.spinDegPerSec
-            + Self.spinWobbleDeg * (cos(theta) - 1)
+            - Self.spinWobbleDeg * sin(theta)
         let scale = 1 + Self.pulseAmp * sin(theta)
         return (angle, scale)
     }
@@ -199,7 +201,7 @@ final class ScanPhase: ObservableObject {
                 let e = max(0, Date().timeIntervalSince(started))
                 let theta = 2 * .pi * e / Self.breathPeriod
                 self.spinFrozen = e * Self.spinDegPerSec
-                    + Self.spinWobbleDeg * (cos(theta) - 1)
+                    - Self.spinWobbleDeg * sin(theta)
                 self.scaleFrozen = 1 + Self.pulseAmp * sin(theta)
             }
             // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
