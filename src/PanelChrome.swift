@@ -130,34 +130,23 @@ final class ScanPhase: ObservableObject {
     /// 已经派了一次「补收尾」，别每帧都派
     private var finishScheduled = false
 
-    /// 点状加载圈动画：平均约 1.2 圈/秒，叠加正弦摆动让转速时快时慢
-    /// （约 0.35～1.9 圈/秒），同时整体按呼吸节奏放大—缩小。
-    /// 收尾淡出开始时把角度和缩放冻结在当前值，回空闲后归零/还原。
-    /// 呼吸与转速共用同一个周期，想做「流光」感：
-    /// 放大过程慢转、缩小过程快转（速度 = 基础 - k·cosθ，
-    /// θ 在 0→π/2 是放大、π/2→3π/2 是缩小）。
-    /// 1.9 秒一个呼吸周期，转速约 0.05～0.9 圈/秒，收缩中段最快。
+    /// 双弧加载圈的变速自转：基础约 170°/s（≈0.47 圈/秒），叠加正弦摆动
+    /// （摆幅 46°），角速度 = 基础 - k·cosθ，一圈里慢一段、快一段扫过去。
+    /// 参考录屏实测：约 2 秒一圈，慢段约 77°/s、快段约 410°/s 的流光感。
+    /// 收尾淡出开始时把角度冻结在当前值，回空闲后归零。
     private static let spinDegPerSec: Double = 170
     private static let spinWobbleDeg: Double = 46
-    private static let breathPeriod: TimeInterval = 1.9
-    private static let pulseAmp: Double = 0.17
+    private static let spinWobblePeriod: TimeInterval = 1.9
     private var spinFrozen: Double = 0
-    private var scaleFrozen: Double = 1
 
-    /// 本帧加载圈的角度（度）与呼吸缩放（1 为原大）。
-    /// 符号位置固定，靠变速自转 + 放大缩小的呼吸感体现"在扫"。
-    func spinner(at now: Date) -> (angle: Double, scale: Double) {
-        if fadingOut { return (spinFrozen, scaleFrozen) }
-        guard let started else { return (0, 1) }
+    /// 本帧加载圈的角度（度）。符号位置固定，靠变速自转体现"在扫"；
+    /// 双弧本身半径恒定，不再做缩放呼吸。
+    func spinAngle(at now: Date) -> Double {
+        if fadingOut { return spinFrozen }
+        guard let started else { return 0 }
         let e = max(0, now.timeIntervalSince(started))
-        let theta = 2 * .pi * e / Self.breathPeriod
-        // scale = 1 + amp·sinθ：θ 0→π/2 放大、π/2→3π/2 缩小。
-        // 角度取 -sinθ 项 → 转速 = 基础 - k·cosθ：
-        // 放大阶段（cos>0）慢转，缩小阶段（cos<0）快转，收缩中段最快。
-        let angle = e * Self.spinDegPerSec
-            - Self.spinWobbleDeg * sin(theta)
-        let scale = 1 + Self.pulseAmp * sin(theta)
-        return (angle, scale)
+        return e * Self.spinDegPerSec
+            - Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
     }
 
     /// checking 变化：true 开始、false 完成。跟菜单动画完全同一个源。
@@ -173,7 +162,6 @@ final class ScanPhase: ObservableObject {
             realFullSince = nil
             finishScheduled = false
             spinFrozen = 0
-            scaleFrozen = 1
         } else if !now, finishedAt == nil, started != nil {
             finish()
         }
@@ -196,13 +184,11 @@ final class ScanPhase: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + finishDuration + Self.doneHold) {
             [weak self] in
             guard let self, self.started == gen, self.finishedAt != nil else { return }
-            // 加载圈在淡出开始时冻结在当前角度与缩放，别在淡出途中突然跳回去
+            // 加载圈在淡出开始时冻结在当前角度，别在淡出途中突然跳回去
             if let started = self.started {
                 let e = max(0, Date().timeIntervalSince(started))
-                let theta = 2 * .pi * e / Self.breathPeriod
                 self.spinFrozen = e * Self.spinDegPerSec
-                    - Self.spinWobbleDeg * sin(theta)
-                self.scaleFrozen = 1 + Self.pulseAmp * sin(theta)
+                    - Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
             }
             // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
             self.fadingOut = true
@@ -216,7 +202,6 @@ final class ScanPhase: ObservableObject {
             self.finishFrom = 0
             self.fadingOut = false
             self.spinFrozen = 0
-            self.scaleFrozen = 1
             self.realFullSince = nil
             self.finishScheduled = false
             // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
@@ -285,39 +270,49 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的点状加载圈：8 颗小圆点围成一圈。
-///  · 空闲（active=false）：全部实心等亮，作为静态图标；
-///  · 扫描中（active=true）：亮度依次递增并整体按传入角度变速旋转、按传入倍率
-///    呼吸缩放（都由 ScanPhase 每帧推进），看起来像一圈点在追着亮点跑。
-/// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
-struct DotSpinner: View {
+/// 「重新扫描」前面的双弧加载圈（参考录屏的效果）：一条约 3/4 圈的蓝弧，
+/// 从尾到头渐隐渐亮；蓝弧头部压一段更短的黄弧当"流光头"。整组按传入角度
+/// 变速旋转，位置固定、半径恒定。
+///  · tinted=false（打底层/空闲）：蓝弧用强调色、黄弧用黄色，作静态图标也清楚；
+///  · tinted=true（蓝条覆盖那层）：整体转白，保证压在蓝底上还看得见。
+struct ArcSpinner: View {
     var degrees: Double
-    var scale: Double
-    var active: Bool
-    private static let count = 8
+    var tinted: Bool
 
     var body: some View {
         ZStack {
-            ForEach(0..<Self.count, id: \.self) { i in
-                Circle()
-                    .frame(width: 2.6, height: 2.6)
-                    .offset(y: -5.2)
-                    .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
-                    .opacity(active
-                        ? 0.38 + 0.62 * (Double(i) / Double(Self.count - 1))
-                        : 1)
-            }
+            // 蓝弧：3/4 圈，尾部透明 → 头部亮。Circle.trim 起点在 12 点、顺时针，
+            // 对应角度 -90°→180°；AngularGradient 用同样的起止角，渐隐才对齐。
+            Circle()
+                .trim(from: 0, to: 0.75)
+                .stroke(
+                    AngularGradient(
+                        gradient: Gradient(stops: tinted
+                            ? [.init(color: .white.opacity(0.12), location: 0),
+                               .init(color: .white, location: 1)]
+                            : [.init(color: Color.accentColor.opacity(0.12), location: 0),
+                               .init(color: Color.accentColor, location: 1)]),
+                        center: .center,
+                        startAngle: .degrees(-90),
+                        endAngle: .degrees(180)
+                    ),
+                    style: StrokeStyle(lineWidth: 2.6, lineCap: .round)
+                )
+            // 黄弧：贴在蓝弧头部的一小段亮弧，跟着一起转，像流光的头。
+            Circle()
+                .trim(from: 0.62, to: 0.75)
+                .stroke(tinted ? Color.white : Color.yellow,
+                        style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
         }
-        .frame(width: 14, height: 14)
-        .scaleEffect(scale)
+        .frame(width: 15, height: 15)
         .rotationEffect(.degrees(degrees))
     }
 }
 
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：静止的点状加载圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
+///  · 空闲：静止的双弧加载圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；加载圈固定位置、匀速自转，被蓝条盖住时由深转白；
+///    两者用同一个 p；双弧固定位置、变速自转（流光感），被蓝条盖住时由蓝黄转白；
 ///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
 struct ScanCapsule: View {
     let checking: Bool
@@ -339,7 +334,7 @@ struct ScanCapsule: View {
             // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
             let raw = phase.progress(at: timeline.date, checking: checking)
             let p = min(max(raw, 0), 1)
-            let spin = phase.spinner(at: timeline.date)
+            let spin = phase.spinAngle(at: timeline.date)
             // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
             // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，
             // 否则结束信号一到、条还没走完，数字先蹦到 100%。
@@ -375,7 +370,7 @@ struct ScanCapsule: View {
                             }
                             .animation(nil, value: p)
 
-                        capsuleContent(label: label, spin: spin)
+                        capsuleContent(label: label, spin: spin, tinted: true)
                             .foregroundStyle(Color.white)
                             .mask(alignment: .leading) {
                                 GeometryReader { g in
@@ -388,7 +383,7 @@ struct ScanCapsule: View {
                     .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
 
                     // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label, spin: spin)
+                    capsuleContent(label: label, spin: spin, tinted: false)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)
@@ -409,9 +404,9 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String, spin: (angle: Double, scale: Double)) -> some View {
+    private func capsuleContent(label: String, spin: Double, tinted: Bool) -> some View {
         HStack(spacing: 5) {
-            DotSpinner(degrees: spin.angle, scale: spin.scale, active: phase.started != nil)
+            ArcSpinner(degrees: spin, tinted: tinted)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
