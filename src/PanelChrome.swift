@@ -133,11 +133,14 @@ final class ScanPhase: ObservableObject {
     /// 点状加载圈动画：平均约 1.2 圈/秒，叠加正弦摆动让转速时快时慢
     /// （约 0.35～1.9 圈/秒），同时整体按呼吸节奏放大—缩小。
     /// 收尾淡出开始时把角度和缩放冻结在当前值，回空闲后归零/还原。
-    private static let spinDegPerSec: Double = 420
-    private static let spinWobbleDeg: Double = 48
-    private static let spinWobblePeriod: TimeInterval = 1.0
-    private static let pulsePeriod: TimeInterval = 0.92
-    private static let pulseAmp: Double = 0.14
+    /// 放慢到平均 0.5 圈/秒左右、呼吸周期 1.9 秒：之前 1.2 圈/秒 + 0.9 秒
+    /// 一缩一放太急，像抽动而不是呼吸。摆动幅值 40° 配合 1.9 秒周期，
+    /// 转速在约 0.13～0.87 圈/秒之间平缓起伏。
+    private static let spinDegPerSec: Double = 180
+    private static let spinWobbleDeg: Double = 40
+    private static let spinWobblePeriod: TimeInterval = 1.9
+    private static let pulsePeriod: TimeInterval = 1.9
+    private static let pulseAmp: Double = 0.17
     private var spinFrozen: Double = 0
     private var scaleFrozen: Double = 1
 
@@ -277,12 +280,15 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的点状加载圈：8 颗小圆点围成一圈、亮度依次递增，
-/// 整体按传入角度变速旋转、按传入倍率呼吸缩放（都由 ScanPhase 每帧推进）。
+/// 「重新扫描」前面的点状加载圈：8 颗小圆点围成一圈。
+///  · 空闲（active=false）：全部实心等亮，作为静态图标；
+///  · 扫描中（active=true）：亮度依次递增并整体按传入角度变速旋转、按传入倍率
+///    呼吸缩放（都由 ScanPhase 每帧推进），看起来像一圈点在追着亮点跑。
 /// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
 struct DotSpinner: View {
     var degrees: Double
     var scale: Double
+    var active: Bool
     private static let count = 8
 
     var body: some View {
@@ -292,7 +298,9 @@ struct DotSpinner: View {
                     .frame(width: 2.6, height: 2.6)
                     .offset(y: -5.2)
                     .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
-                    .opacity(0.38 + 0.62 * (Double(i) / Double(Self.count - 1)))
+                    .opacity(active
+                        ? 0.38 + 0.62 * (Double(i) / Double(Self.count - 1))
+                        : 1)
             }
         }
         .frame(width: 14, height: 14)
@@ -398,7 +406,7 @@ struct ScanCapsule: View {
     @ViewBuilder
     private func capsuleContent(label: String, spin: (angle: Double, scale: Double)) -> some View {
         HStack(spacing: 5) {
-            DotSpinner(degrees: spin.angle, scale: spin.scale)
+            DotSpinner(degrees: spin.angle, scale: spin.scale, active: phase.started != nil)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
