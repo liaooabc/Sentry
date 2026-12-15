@@ -130,17 +130,15 @@ final class ScanPhase: ObservableObject {
     /// 已经派了一次「补收尾」，别每帧都派
     private var finishScheduled = false
 
-    /// 双弧加载圈的变速自转：基础约 170°/s（≈0.47 圈/秒），叠加正弦摆动
-    /// （摆幅 46°），角速度 = 基础 - k·cosθ，一圈里慢一段、快一段扫过去。
-    /// 参考录屏实测：约 2 秒一圈，慢段约 77°/s、快段约 410°/s 的流光感。
-    /// 收尾淡出开始时把角度冻结在当前值，回空闲后归零。
+    /// 圆点流光圈的变速滚动：基础约 170°/s（≈0.47 圈/秒），叠加正弦摆动
+    /// （摆幅 46°），角速度 = 基础 - k·cosθ，一圈里慢一段、快一段滚过去。
+    /// 半径恒定，不做放大缩小；收尾淡出开始时把角度冻结在当前值，回空闲后归零。
     private static let spinDegPerSec: Double = 170
     private static let spinWobbleDeg: Double = 46
     private static let spinWobblePeriod: TimeInterval = 1.9
     private var spinFrozen: Double = 0
 
-    /// 本帧加载圈的角度（度）。符号位置固定，靠变速自转体现"在扫"；
-    /// 双弧本身半径恒定，不再做缩放呼吸。
+    /// 本帧加载圈的角度（度）。符号位置固定、半径恒定，靠变速滚动体现"在扫"。
     func spinAngle(at now: Date) -> Double {
         if fadingOut { return spinFrozen }
         guard let started else { return 0 }
@@ -270,49 +268,37 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的双弧加载圈（参考录屏的效果）：一条约 3/4 圈的蓝弧，
-/// 从尾到头渐隐渐亮；蓝弧头部压一段更短的黄弧当"流光头"。整组按传入角度
-/// 变速旋转，位置固定、半径恒定。
-///  · tinted=false（打底层/空闲）：蓝弧用强调色、黄弧用黄色，作静态图标也清楚；
-///  · tinted=true（蓝条覆盖那层）：整体转白，保证压在蓝底上还看得见。
-struct ArcSpinner: View {
+/// 「重新扫描」前面的圆点流光加载圈：8 颗圆点围成一圈，亮度依次递增，
+/// 整体按传入角度变速滚动，看起来像一道光在点上流动。半径恒定、不做缩放。
+///  · 空闲（active=false）：全部实心等亮，静止作静态图标；
+///  · 扫描中（active=true）：亮度 0.38→1 递变形成流光，整体旋转。
+/// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
+struct DotSpinner: View {
     var degrees: Double
-    var tinted: Bool
+    var active: Bool
+    private static let count = 8
 
     var body: some View {
         ZStack {
-            // 蓝弧：3/4 圈，尾部透明 → 头部亮。Circle.trim 起点在 12 点、顺时针，
-            // 对应角度 -90°→180°；AngularGradient 用同样的起止角，渐隐才对齐。
-            Circle()
-                .trim(from: 0, to: 0.75)
-                .stroke(
-                    AngularGradient(
-                        gradient: Gradient(stops: tinted
-                            ? [.init(color: .white.opacity(0.12), location: 0),
-                               .init(color: .white, location: 1)]
-                            : [.init(color: Color.accentColor.opacity(0.12), location: 0),
-                               .init(color: Color.accentColor, location: 1)]),
-                        center: .center,
-                        startAngle: .degrees(-90),
-                        endAngle: .degrees(180)
-                    ),
-                    style: StrokeStyle(lineWidth: 2.6, lineCap: .round)
-                )
-            // 黄弧：贴在蓝弧头部的一小段亮弧，跟着一起转，像流光的头。
-            Circle()
-                .trim(from: 0.62, to: 0.75)
-                .stroke(tinted ? Color.white : Color.yellow,
-                        style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+            ForEach(0..<Self.count, id: \.self) { i in
+                Circle()
+                    .frame(width: 2.6, height: 2.6)
+                    .offset(y: -5.2)
+                    .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
+                    .opacity(active
+                        ? 0.38 + 0.62 * (Double(i) / Double(Self.count - 1))
+                        : 1)
+            }
         }
-        .frame(width: 15, height: 15)
+        .frame(width: 14, height: 14)
         .rotationEffect(.degrees(degrees))
     }
 }
 
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：静止的双弧加载圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
+///  · 空闲：静止的圆点流光圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；双弧固定位置、变速自转（流光感），被蓝条盖住时由蓝黄转白；
+///    两者用同一个 p；圆点固定位置、变速滚动（流光感），被蓝条盖住时由深转白；
 ///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
 struct ScanCapsule: View {
     let checking: Bool
@@ -370,7 +356,7 @@ struct ScanCapsule: View {
                             }
                             .animation(nil, value: p)
 
-                        capsuleContent(label: label, spin: spin, tinted: true)
+                        capsuleContent(label: label, spin: spin)
                             .foregroundStyle(Color.white)
                             .mask(alignment: .leading) {
                                 GeometryReader { g in
@@ -383,7 +369,7 @@ struct ScanCapsule: View {
                     .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
 
                     // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label, spin: spin, tinted: false)
+                    capsuleContent(label: label, spin: spin)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)
@@ -404,9 +390,9 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String, spin: Double, tinted: Bool) -> some View {
+    private func capsuleContent(label: String, spin: Double) -> some View {
         HStack(spacing: 5) {
-            ArcSpinner(degrees: spin, tinted: tinted)
+            DotSpinner(degrees: spin, active: phase.started != nil)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
