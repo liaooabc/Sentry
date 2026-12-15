@@ -277,22 +277,30 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的点状加载圈：8 颗小圆点围成一圈、亮度依次递增，
+/// 「重新扫描」前面的点状加载圈：单头拖尾的「彗星」——
+/// 一颗最大最亮的头点领跑，后面 4 颗逐渐变小、变暗的尾点沿转动反方向紧追，
 /// 整体按传入角度变速旋转、按传入倍率呼吸缩放（都由 ScanPhase 每帧推进）。
 /// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
 struct DotSpinner: View {
     var degrees: Double
     var scale: Double
-    private static let count = 8
+    /// (直径, 不透明度, 落后头点的角度)：头 → 尾依次变小变暗
+    private static let comet: [(size: CGFloat, opacity: Double, lag: Double)] = [
+        (3.0, 1.00, 0),
+        (2.5, 0.78, 26),
+        (2.1, 0.58, 52),
+        (1.7, 0.40, 78),
+        (1.3, 0.24, 104)
+    ]
 
     var body: some View {
         ZStack {
-            ForEach(0..<Self.count, id: \.self) { i in
+            ForEach(Array(Self.comet.enumerated()), id: \.offset) { _, dot in
                 Circle()
-                    .frame(width: 2.6, height: 2.6)
+                    .frame(width: dot.size, height: dot.size)
                     .offset(y: -5.2)
-                    .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
-                    .opacity(0.38 + 0.62 * (Double(i) / Double(Self.count - 1)))
+                    .rotationEffect(.degrees(-dot.lag))
+                    .opacity(dot.opacity)
             }
         }
         .frame(width: 14, height: 14)
@@ -304,7 +312,8 @@ struct DotSpinner: View {
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
 ///  · 空闲：静止的点状加载圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；加载圈固定位置、匀速自转，被蓝条盖住时由深转白；
+///    两者用同一个 p；加载圈固定位置、彗星式追逐绕圈（时快时慢 + 呼吸缩放），
+///    被蓝条盖住时由深转白；
 ///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
 struct ScanCapsule: View {
     let checking: Bool
