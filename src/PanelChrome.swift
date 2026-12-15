@@ -130,6 +130,18 @@ final class ScanPhase: ObservableObject {
     /// 已经派了一次「补收尾」，别每帧都派
     private var finishScheduled = false
 
+    /// 点状加载圈自转：扫描/补满阶段匀速转（度/秒，约 1.2 圈/秒），
+    /// 收尾淡出那一下冻结在当前角度，回空闲后归零。
+    private static let spinDegPerSec: Double = 430
+    private var spinFrozen: Double = 0
+
+    /// 这一帧加载圈的自转角度（度）。符号本身位置固定，靠自转体现"在扫"。
+    func spinAngle(at now: Date) -> Double {
+        if fadingOut { return spinFrozen }
+        guard let started else { return 0 }
+        return max(0, now.timeIntervalSince(started)) * Self.spinDegPerSec
+    }
+
     /// checking 变化：true 开始、false 完成。跟菜单动画完全同一个源。
     func update(checking now: Bool) {
         if now, started == nil || finishedAt != nil {
@@ -142,6 +154,7 @@ final class ScanPhase: ObservableObject {
             lastNow = nil
             realFullSince = nil
             finishScheduled = false
+            spinFrozen = 0
         } else if !now, finishedAt == nil, started != nil {
             finish()
         }
@@ -164,6 +177,10 @@ final class ScanPhase: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + finishDuration + Self.doneHold) {
             [weak self] in
             guard let self, self.started == gen, self.finishedAt != nil else { return }
+            // 加载圈在淡出开始时停在当前角度，别在淡出途中突然跳回 0°
+            if let started = self.started {
+                self.spinFrozen = Date().timeIntervalSince(started) * Self.spinDegPerSec
+            }
             // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
             self.fadingOut = true
         }
@@ -175,6 +192,7 @@ final class ScanPhase: ObservableObject {
             self.finishedAt = nil
             self.finishFrom = 0
             self.fadingOut = false
+            self.spinFrozen = 0
             self.realFullSince = nil
             self.finishScheduled = false
             // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
@@ -243,11 +261,33 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
+/// 「重新扫描」前面的点状加载圈：8 颗小圆点围成一圈、亮度依次递增，
+/// 整体按传入角度旋转（角度由 ScanPhase 每帧推进，匀速转）。
+/// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
+struct DotSpinner: View {
+    var degrees: Double
+    private static let count = 8
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<Self.count, id: \.self) { i in
+                Circle()
+                    .frame(width: 2, height: 2)
+                    .offset(y: -4.6)
+                    .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
+                    .opacity(0.18 + 0.82 * (Double(i) / Double(Self.count - 1)))
+            }
+        }
+        .frame(width: 12, height: 12)
+        .rotationEffect(.degrees(degrees))
+    }
+}
+
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：虚线圆环 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
+///  · 空闲：静止的点状加载圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；符号始终是同一个圆环，被蓝条盖住时由深转白；
-///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后回空闲。
+///    两者用同一个 p；加载圈固定位置、匀速自转，被蓝条盖住时由深转白；
+///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
 struct ScanCapsule: View {
     let checking: Bool
     /// service.progress：真实完成比例，只做结束兜底，不推动显示速度
@@ -268,6 +308,7 @@ struct ScanCapsule: View {
             // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
             let raw = phase.progress(at: timeline.date, checking: checking)
             let p = min(max(raw, 0), 1)
+            let spin = phase.spinAngle(at: timeline.date)
             // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
             // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，
             // 否则结束信号一到、条还没走完，数字先蹦到 100%。
@@ -303,7 +344,7 @@ struct ScanCapsule: View {
                             }
                             .animation(nil, value: p)
 
-                        capsuleContent(label: label)
+                        capsuleContent(label: label, spin: spin)
                             .foregroundStyle(Color.white)
                             .mask(alignment: .leading) {
                                 GeometryReader { g in
@@ -316,7 +357,7 @@ struct ScanCapsule: View {
                     .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
 
                     // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label)
+                    capsuleContent(label: label, spin: spin)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)
@@ -337,13 +378,15 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String) -> some View {
+    private func capsuleContent(label: String, spin: Double) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "circle.dashed")
-                .font(.system(size: 11, weight: .medium))
+            DotSpinner(degrees: spin)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
+                // 固定宽度的文字槽（够放 4 个汉字的「重新扫描」）：百分比和文字
+                // 切换时整组宽度不变，加载圈钉在固定位置，不再被居中布局带着左右跳。
+                .frame(width: 52, alignment: .center)
         }
         .frame(width: width, height: Self.height)
     }
