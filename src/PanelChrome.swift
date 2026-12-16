@@ -130,21 +130,17 @@ final class ScanPhase: ObservableObject {
     /// 已经派了一次「补收尾」，别每帧都派
     private var finishScheduled = false
 
-    /// 圆点流光圈的变速滚动：基础约 170°/s（≈0.47 圈/秒），叠加正弦摆动
-    /// （摆幅 46°），角速度 = 基础 - k·cosθ，一圈里慢一段、快一段滚过去。
-    /// 半径恒定，不做放大缩小；收尾淡出开始时把角度冻结在当前值，回空闲后归零。
-    private static let spinDegPerSec: Double = 170
-    private static let spinWobbleDeg: Double = 46
-    private static let spinWobblePeriod: TimeInterval = 1.9
-    private var spinFrozen: Double = 0
+    /// 液态聚合符号的循环相位：以 meltPeriod 为一圈，0→1 走一遍散开再聚拢。
+    /// 收尾淡出开始时把相位冻结在当前值，回空闲后归零。
+    private static let meltPeriod: TimeInterval = 3.9
+    private var meltFrozen: Double = 0
 
-    /// 本帧加载圈的角度（度）。符号位置固定、半径恒定，靠变速滚动体现"在扫"。
-    func spinAngle(at now: Date) -> Double {
-        if fadingOut { return spinFrozen }
+    /// 本帧符号在聚散循环里的相位 0...1。
+    func meltPhase(at now: Date) -> Double {
+        if fadingOut { return meltFrozen }
         guard let started else { return 0 }
         let e = max(0, now.timeIntervalSince(started))
-        return e * Self.spinDegPerSec
-            - Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
+        return (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
     }
 
     /// checking 变化：true 开始、false 完成。跟菜单动画完全同一个源。
@@ -159,7 +155,7 @@ final class ScanPhase: ObservableObject {
             lastNow = nil
             realFullSince = nil
             finishScheduled = false
-            spinFrozen = 0
+            meltFrozen = 0
         } else if !now, finishedAt == nil, started != nil {
             finish()
         }
@@ -182,11 +178,10 @@ final class ScanPhase: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + finishDuration + Self.doneHold) {
             [weak self] in
             guard let self, self.started == gen, self.finishedAt != nil else { return }
-            // 加载圈在淡出开始时冻结在当前角度，别在淡出途中突然跳回去
+            // 符号在淡出开始时冻结在当前相位，别在淡出途中突然跳回去
             if let started = self.started {
                 let e = max(0, Date().timeIntervalSince(started))
-                self.spinFrozen = e * Self.spinDegPerSec
-                    - Self.spinWobbleDeg * sin(2 * .pi * e / Self.spinWobblePeriod)
+                self.meltFrozen = (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
             }
             // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
             self.fadingOut = true
@@ -199,7 +194,7 @@ final class ScanPhase: ObservableObject {
             self.finishedAt = nil
             self.finishFrom = 0
             self.fadingOut = false
-            self.spinFrozen = 0
+            self.meltFrozen = 0
             self.realFullSince = nil
             self.finishScheduled = false
             // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
@@ -268,33 +263,6 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的短线流光加载圈：8 条小圆角短线沿圆周径向摆放，亮度依次递增，
-/// 整体按传入角度变速滚动，看起来像一道光在刻度上流动。半径恒定、不做缩放。
-///  · 空闲（active=false）：全部实心等亮，静止作静态图标；
-///  · 扫描中（active=true）：亮度 0.38→1 递变形成流光，整体旋转。
-/// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
-struct DotSpinner: View {
-    var degrees: Double
-    var active: Bool
-    private static let count = 8
-
-    var body: some View {
-        ZStack {
-            ForEach(0..<Self.count, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 0.9, style: .continuous)
-                    .frame(width: 1.8, height: 4)
-                    .offset(y: -5)
-                    .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
-                    .opacity(active
-                        ? 0.38 + 0.62 * (Double(i) / Double(Self.count - 1))
-                        : 1)
-            }
-        }
-        .frame(width: 14, height: 14)
-        .rotationEffect(.degrees(degrees))
-    }
-}
-
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
 ///  · 空闲：静止的短线流光圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
@@ -320,7 +288,7 @@ struct ScanCapsule: View {
             // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
             let raw = phase.progress(at: timeline.date, checking: checking)
             let p = min(max(raw, 0), 1)
-            let spin = phase.spinAngle(at: timeline.date)
+            let melt = phase.meltPhase(at: timeline.date)
             // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
             // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，
             // 否则结束信号一到、条还没走完，数字先蹦到 100%。
@@ -356,7 +324,7 @@ struct ScanCapsule: View {
                             }
                             .animation(nil, value: p)
 
-                        capsuleContent(label: label, spin: spin)
+                        capsuleContent(label: label, melt: melt, tinted: true)
                             .foregroundStyle(Color.white)
                             .mask(alignment: .leading) {
                                 GeometryReader { g in
@@ -369,7 +337,7 @@ struct ScanCapsule: View {
                     .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
 
                     // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label, spin: spin)
+                    capsuleContent(label: label, melt: melt, tinted: false)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)
@@ -390,9 +358,10 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String, spin: Double) -> some View {
+    private func capsuleContent(label: String, melt: Double, tinted: Bool) -> some View {
         HStack(spacing: 5) {
-            DotSpinner(degrees: spin, active: phase.started != nil)
+            MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil, tinted: tinted)
+                .frame(width: 16, height: 16)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
