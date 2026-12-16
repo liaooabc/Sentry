@@ -106,14 +106,15 @@ final class MetaballView: NSView {
     }
 
     /// 0~1 的聚散曲线：静止 → 散开 → 短暂保持 → 聚拢 → 静止，两段用 smoothstep 衔接。
-    /// 静止单圆只留首尾很短一段（合计约 13%），时间主要花在散开和聚拢上。
+    /// 静止单圆只留首尾极短一段（合计约 4%，一闪而过），散开更早、聚拢一路收到末尾，
+    /// 时间几乎都花在三圆散开与融合上。
     private static func spreadCurve(_ t: CGFloat) -> CGFloat {
         func ease(_ x: CGFloat) -> CGFloat { x * x * (3 - 2 * x) }
         switch t {
-        case ..<0.05: return 0
-        case ..<0.32: return ease((t - 0.05) / 0.27)
+        case ..<0.02: return 0
+        case ..<0.30: return ease((t - 0.02) / 0.28)
         case ..<0.50: return 1
-        case ..<0.92: return 1 - ease((t - 0.50) / 0.42)
+        case ..<0.98: return 1 - ease((t - 0.50) / 0.48)
         default: return 0
         }
     }
