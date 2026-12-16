@@ -336,8 +336,11 @@ struct ScanCapsule: View {
                     .opacity(phase.fadingOut ? 0 : 1)
                     .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
 
-                    // 深色打底：淡出后露出的「重新扫描」文字，始终在
-                    capsuleContent(label: label, melt: melt, tinted: false)
+                    // 深色打底：蓝条开始淡出时（此刻蓝条满格、完全盖住底层，切换看不见）
+                    // 就提前切成空闲态的「重新扫描」+ 单圆。这样蓝条带着百分比和冻结相位
+                    // 的符号淡出、这层同时透出，完成瞬间是交叉淡入淡出，不再硬切成文字/圆。
+                    capsuleContent(label: phase.fadingOut ? L("重新扫描") : label,
+                                   melt: phase.fadingOut ? 0 : melt, tinted: false)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)
