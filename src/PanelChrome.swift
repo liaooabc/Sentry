@@ -361,7 +361,7 @@ struct ScanCapsule: View {
     private func capsuleContent(label: String, melt: Double, tinted: Bool) -> some View {
         HStack(spacing: 5) {
             MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil, tinted: tinted)
-                .frame(width: 16, height: 16)
+                .frame(width: 20, height: 20)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
