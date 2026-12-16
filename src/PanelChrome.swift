@@ -268,8 +268,8 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 「重新扫描」前面的圆点流光加载圈：8 颗圆点围成一圈，亮度依次递增，
-/// 整体按传入角度变速滚动，看起来像一道光在点上流动。半径恒定、不做缩放。
+/// 「重新扫描」前面的短线流光加载圈：8 条小圆角短线沿圆周径向摆放，亮度依次递增，
+/// 整体按传入角度变速滚动，看起来像一道光在刻度上流动。半径恒定、不做缩放。
 ///  · 空闲（active=false）：全部实心等亮，静止作静态图标；
 ///  · 扫描中（active=true）：亮度 0.38→1 递变形成流光，整体旋转。
 /// 颜色走 foregroundStyle 继承：空闲深色、被蓝条盖住那层白色。
@@ -281,9 +281,9 @@ struct DotSpinner: View {
     var body: some View {
         ZStack {
             ForEach(0..<Self.count, id: \.self) { i in
-                Circle()
-                    .frame(width: 2.6, height: 2.6)
-                    .offset(y: -5.2)
+                RoundedRectangle(cornerRadius: 0.9, style: .continuous)
+                    .frame(width: 1.8, height: 4)
+                    .offset(y: -5)
                     .rotationEffect(.degrees(Double(i) * 360.0 / Double(Self.count)))
                     .opacity(active
                         ? 0.38 + 0.62 * (Double(i) / Double(Self.count - 1))
@@ -296,9 +296,9 @@ struct DotSpinner: View {
 }
 
 /// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：静止的圆点流光圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
+///  · 空闲：静止的短线流光圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；圆点固定位置、变速滚动（流光感），被蓝条盖住时由深转白；
+///    两者用同一个 p；短线固定位置、变速滚动（流光感），被蓝条盖住时由深转白；
 ///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
 struct ScanCapsule: View {
     let checking: Bool
