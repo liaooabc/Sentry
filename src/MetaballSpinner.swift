@@ -13,6 +13,8 @@ struct MetaballSpinner: NSViewRepresentable {
     let active: Bool
     /// 压在蓝色进度条上时画白色
     let tinted: Bool
+    /// 扫描态画系统强调色（默认系统蓝），比白色更显眼
+    var accent: Bool = false
 
     func makeNSView(context: Context) -> MetaballView {
         let v = MetaballView()
@@ -24,6 +26,7 @@ struct MetaballSpinner: NSViewRepresentable {
         v.phase = phase
         v.active = active
         v.tinted = tinted
+        v.accent = accent
         v.needsDisplay = true
     }
 }
@@ -32,6 +35,7 @@ final class MetaballView: NSView {
     var phase: CGFloat = 0
     var active = false
     var tinted = false
+    var accent = false
 
     private let ci = CIContext(options: nil)
     private let blurFilter = CIFilter(name: "CIGaussianBlur")!
@@ -78,9 +82,11 @@ final class MetaballView: NSView {
                           width: side, height: side)
         ctx.saveGState()
         ctx.draw(mask, in: rect)
-        // sourceIn：只保留 goo 形状内的部分，染成前景色/白色
+        // sourceIn：只保留 goo 形状内的部分，再染色。
+        // 扫描态用系统强调色（默认系统蓝）；空闲用前景色；压蓝条上用白色。
         ctx.setBlendMode(.sourceIn)
-        ctx.setFillColor((tinted ? NSColor.white : NSColor.labelColor).cgColor)
+        let fill: NSColor = accent ? .controlAccentColor : (tinted ? .white : .labelColor)
+        ctx.setFillColor(fill.cgColor)
         ctx.fill(rect)
         ctx.restoreGState()
     }
