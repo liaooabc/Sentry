@@ -205,6 +205,24 @@ if let data = FileManager.default.contents(atPath: mapPath),
     } else {
         print("FAIL  cask-map.json 缺 links.hermes-bundled（官网/下载页会都跳到下载页）")
     }
+    // vendor/electron 通道的更新页/release 页：官网要推到主站，下载页保留原地址，
+    // 否则「官网」按钮会打开 releases 页而不是厂商主页。
+    let splitLinks: [String: (String, String)] = [
+        "com.bohemiancoding.sketch3": ("https://www.sketch.com", "https://www.sketch.com/updates/"),
+        "md.obsidian": ("https://obsidian.md", "https://obsidian.md/download"),
+        "com.stablyai.orca": ("https://github.com/stablyai/orca", "https://github.com/stablyai/orca/releases"),
+        "app.openbot.desktop": ("https://github.com/openbot-hub/openbot", "https://github.com/openbot-hub/openbot/releases"),
+        "com.github.zyfun": ("https://github.com/Hiram-Wong/zyfun", "https://github.com/Hiram-Wong/zyfun/releases"),
+        "cn.toside.music.desktop": ("https://github.com/lyswhut/lx-music-desktop", "https://github.com/lyswhut/lx-music-desktop/releases"),
+        "UVR": ("https://github.com/Anjok07/ultimatevocalremovergui", "https://github.com/Anjok07/ultimatevocalremovergui/releases"),
+    ]
+    if let linksAll = obj["links"] as? [String: [String: String]] {
+        for (bid, want) in splitLinks {
+            let got = linksAll[bid]
+            expectEqual(got?["homepage"], want.0, "\(bid) 官网 → 主站")
+            expectEqual(got?["download"], want.1, "\(bid) 下载页 → 保留原地址")
+        }
+    }
     // 国行 Affinity：名字跟国际版 cask affinity 撞了，但版本各自走，明文排除。
     if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let excluded = obj["exclude"] as? [String] {

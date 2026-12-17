@@ -822,9 +822,11 @@ enum Cask {
             if !ids.contains(where: { vendorPrefix($0) == family }) { return nil }
         }
         let links = app.bundleId.flatMap { linkMap[$0] }
+        // 下载页默认留空：让 verdict 走 formulae.brew.sh/cask/<token>（官方 cask 详情页，
+        // 能装能打开）。以前默认塞 c.homepage，导致「官网」和「下载页」两个按钮同址。
         return Entry(token: hit.token, version: c.version,
                      homepage: links?.homepage ?? c.homepage,
-                     download: links?.download ?? c.homepage)
+                     download: links?.download)
     }
 
     /// 变成检测结果；本机比库里还新时给一句解释（内测版/官网还没同步）
@@ -872,7 +874,9 @@ enum Cask {
                                    homepage: entry.homepage, note: nil)
         }
         if isBuildOnlyBump(entry.version, over: app.version, build: app.build) {
-            return Checker.Outcome(status: .upToDate, latest: entry.version, url: entry.download ?? entry.homepage, note: nil)
+            return Checker.Outcome(status: .upToDate, latest: entry.version,
+                                   url: entry.download ?? "https://formulae.brew.sh/cask/\(entry.token)",
+                                   homepage: entry.homepage, note: nil)
         }
         let newer = Ver.isNewer(entry.version, than: app.version)
         let note: String? = (!newer && Ver.isNewer(app.version, than: entry.version))
