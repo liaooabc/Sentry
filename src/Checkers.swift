@@ -624,6 +624,8 @@ enum Cask {
         let token: String
         let version: String
         let homepage: String?
+        /// 「打开下载页」用的地址。没登记覆盖时与 homepage 相同。
+        let download: String?
     }
 
     private static let lock = NSLock()
@@ -631,6 +633,9 @@ enum Cask {
     private static var mapLoaded = false
     private static var nameMap: [String: String] = [:]
     private static var bundleMap: [String: String] = [:]
+    /// 按 bundle id 覆盖「官网 / 下载页」两个链接：cask 的 homepage 有时是下载页而不是主站
+    /// （Hermes 的 cask homepage 就是 /desktop），需要把它们分开指定。
+    private static var linkMap: [String: (homepage: String, download: String)] = [:]
     /// 按 bundle id 明文排除的 App：名字跟 cask 撞了，但实际是另一条产品线。
     /// 目前只有国行 Affinity（com.canva.affinity-cn）——cask affinity 跟的是国际版
     /// （com.canva.affinity，升级包在 affinity-update.s3.amazonaws.com），两者版本各自走，
@@ -660,6 +665,14 @@ enum Cask {
         nameMap = obj["apps"] as? [String: String] ?? [:]
         bundleMap = obj["bundles"] as? [String: String] ?? [:]
         excludedBundles = Set(obj["exclude"] as? [String] ?? [])
+        if let raw = obj["links"] as? [String: [String: String]] {
+            var parsed: [String: (homepage: String, download: String)] = [:]
+            for (bid, v) in raw {
+                guard let hp = v["homepage"], let dl = v["download"] else { continue }
+                parsed[bid] = (hp, dl)
+            }
+            linkMap = parsed
+        }
     }
 
     /// 一个 App 对应哪个 cask：先按 .app 文件名，再按 bundle id
@@ -777,7 +790,10 @@ enum Cask {
             let family = vendorPrefix(bid)
             if !ids.contains(where: { vendorPrefix($0) == family }) { return nil }
         }
-        return Entry(token: hit.token, version: c.version, homepage: c.homepage)
+        let links = app.bundleId.flatMap { linkMap[$0] }
+        return Entry(token: hit.token, version: c.version,
+                     homepage: links?.homepage ?? c.homepage,
+                     download: links?.download ?? c.homepage)
     }
 
     /// 变成检测结果；本机比库里还新时给一句解释（内测版/官网还没同步）
@@ -812,7 +828,7 @@ enum Cask {
         // 版本库里记的是测试版时不提示（有些 cask 会跟到 beta 上）
         if !compareBeta, isPrereleaseVersion(entry.version) {
             return Checker.Outcome(status: .upToDate, latest: app.version,
-                                   url: entry.homepage ?? "https://formulae.brew.sh/cask/\(entry.token)",
+                                   url: entry.download ?? "https://formulae.brew.sh/cask/\(entry.token)",
                                    homepage: entry.homepage,
                                    note: "只跟正式版比：版本库里现在记的是测试版（\(entry.version)）",
                                    suppressedBeta: true)
@@ -821,11 +837,11 @@ enum Cask {
         // 本机装的就是这个包，别报更新。
         if latestIsInstalledBuild(entry.version, current: app.version, build: app.build) {
             return Checker.Outcome(status: .upToDate, latest: entry.version,
-                                   url: entry.homepage ?? "https://formulae.brew.sh/cask/\(entry.token)",
+                                   url: entry.download ?? "https://formulae.brew.sh/cask/\(entry.token)",
                                    homepage: entry.homepage, note: nil)
         }
         if isBuildOnlyBump(entry.version, over: app.version, build: app.build) {
-            return Checker.Outcome(status: .upToDate, latest: entry.version, url: entry.homepage, note: nil)
+            return Checker.Outcome(status: .upToDate, latest: entry.version, url: entry.download ?? entry.homepage, note: nil)
         }
         let newer = Ver.isNewer(entry.version, than: app.version)
         let note: String? = (!newer && Ver.isNewer(app.version, than: entry.version))
@@ -833,7 +849,7 @@ enum Cask {
             : nil
         return Checker.Outcome(status: newer ? .updateAvailable : .upToDate,
                                latest: entry.version,
-                               url: entry.homepage ?? "https://formulae.brew.sh/cask/\(entry.token)",
+                               url: entry.download ?? "https://formulae.brew.sh/cask/\(entry.token)",
                                homepage: entry.homepage,
                                note: note)
     }

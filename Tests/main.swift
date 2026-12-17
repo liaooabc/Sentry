@@ -186,12 +186,25 @@ if let data = FileManager.default.contents(atPath: mapPath),
                 "Topaz Photo → 新版 cask（不是废弃的 -ai）")
     expectEqual(bundles["com.google.GeminiMacOS"], "google-gemini", "Gemini → google-gemini")
     expectEqual(bundles["com.netease.uuremote"], "uuremote", "UU远程 → uuremote")
+    // Hermes Agent：本体 bundle id 是 com.nousresearch.hermes-bundled（不是老的 com.nousresearch.hermes），
+    // 必须映射到 hermes-desktop 才能走 cask 检测，否则一直「无检测源」。
+    expectEqual(bundles["com.nousresearch.hermes-bundled"], "hermes-desktop",
+                "Hermes 本体 → hermes-desktop（走 cask 检测）")
     // 回归点：Telegram 有两套，两个 cask 的 .app 都叫 Telegram.app。
     // 自动取舍按 token 字母序把 Telegram Desktop（7.x）钉到了原生版（13.x）上，
     // 结果本机装了 7.4.4 却一直显示「无检测源」。
     expectEqual(bundles["com.tdesktop.Telegram"], "telegram-desktop",
                 "Telegram Desktop → telegram-desktop（不是原生版 telegram）")
     expectEqual(bundles["ru.keepcoder.Telegram"], "telegram", "原生版 Telegram 仍归 telegram")
+    // Hermes 官网/下载页分开：cask 的 homepage 是 /desktop（下载页），
+    // 官网主站要用 hermesagent.com，两个按钮必须指对地方。
+    if let links = obj["links"] as? [String: [String: String]],
+       let hermes = links["com.nousresearch.hermes-bundled"] {
+        expectEqual(hermes["homepage"], "https://hermesagent.com", "Hermes 官网 → 新主站")
+        expectEqual(hermes["download"], "https://hermesagent.com/desktop", "Hermes 下载页 → /desktop")
+    } else {
+        print("FAIL  cask-map.json 缺 links.hermes-bundled（官网/下载页会都跳到下载页）")
+    }
     // 国行 Affinity：名字跟国际版 cask affinity 撞了，但版本各自走，明文排除。
     if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let excluded = obj["exclude"] as? [String] {
