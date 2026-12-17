@@ -89,45 +89,22 @@ struct ScanGlassCapsule: ViewModifier {
 }
 
 /// 扫描胶囊状态。ObservableObject：本机 SwiftUI 宏插件不可用，@State 编不过。
-/// 关键：**只由 service.userScanning 启动** —— 只有用户主动扫描才走进度、菜单呼吸。
-/// 结束时通过 sentryScanTailBegin/End 通知菜单栏：呼吸要跟进度条一起补满再停，
-/// 不能检测一结束就停（进度条还要匀速走好几秒）。后台静默检测不触发动画。
+/// 关键：**只由 service.userScanning 启动** —— 只有用户主动扫描才走符号循环、菜单呼吸。
+/// 检测一结束就收尾、菜单呼吸也立刻停（由 userScanning 直接驱动，不再等进度条补满）。
+/// 后台静默检测不触发动画。
 final class ScanPhase: ObservableObject {
     @Published var started: Date?
     @Published var finishedAt: Date?
-    /// 菜单停下那一刻的进度，完成动画从这里补到 100%
-    @Published var finishFrom: CGFloat = 0
-    /// 收尾淡出：补满并停留后置起，视图据此把蓝条淡出回空闲
+    /// 收尾淡出：停留后置起，视图据此交叉淡出回空闲
     @Published var fadingOut = false
     @Published var pressed = false
-    /// 真实检测进度（service.progress = 已完成数/总数）。不再推动显示，
-    /// 只用来兜底「检测真结束了但结束信号迟到/丢失」的情况。
+    /// 真实检测进度（service.progress）。保留字段以兼容外部传值，不驱动显示。
     @Published var real: CGFloat = 0
 
-    /// 收尾三段：补满 → 停留 → 淡出。补满沿用扫描中的匀速速率（见 finishDuration），
-    /// 不再固定 0.45s 一把梭——那样从低值跳到 100% 会「蹦」。
-    static let doneHold: TimeInterval = 0.35   // 100% 停留
-    static let doneFade: TimeInterval = 0.25   // 淡出回空闲
-    /// 本次补满的时长：剩余量 / 匀速速率。不设上限——扫得快时进度条低，
-    /// 收尾仍按同一速率走完，全程匀速；只钳 0.15s 下限避免临门一脚太拖。
-    @Published private var finishDuration: TimeInterval = 0.45
-
-    /// 扫描中：全程匀速，单一速率，不再分「前段猛冲 / 后段爬行」。
-    /// 目标 13 秒左右匀速走到 95%（约 7.3%/s），真实进度只用来兜底，
-    /// 不让条在末尾几乎停住。封顶 95%——最后 5% 留给「检测真的结束」
-    /// 才补满，条绝不会自己先爬到 100% 卡住。
-    private static let scanCeiling: CGFloat = 0.95
-    private static let scanRate: CGFloat = 0.95 / 13   // 全程恒定 ≈ 7.3%/s
-    private static let slowRate: CGFloat = 0.003       // 到 95% 后兜底极慢爬行 0.3%/s
-    private static let softCap: CGFloat = 0.99         // 慢爬封顶，留最后一点给结束补满
-
-    /// 显示状态：只在 progress(at:) 里按帧演进，TimelineView 每帧调用它。
-    /// 不用 @Published —— TimelineView 自己每帧刷新，不需要发布触发重绘。
-    private var display: CGFloat = 0
-    private var lastNow: Date?
-    /// 真实进度已到 100% 的时刻：用来兜底检测结束信号迟到/丢失的情况
-    private var realFullSince: Date?
-    /// 已经派了一次「补收尾」，别每帧都派
+    /// 收尾两段：短暂停留 → 交叉淡出（没有进度条，不再补满/拖时间）。
+    static let doneHold: TimeInterval = 0.35
+    static let doneFade: TimeInterval = 0.25
+    /// 已经派了一次收尾，别重复派
     private var finishScheduled = false
 
     /// 液态聚合符号的循环相位：以 meltPeriod 为一圈，0→1 走一遍散开再聚拢。
@@ -149,11 +126,7 @@ final class ScanPhase: ObservableObject {
             // 新一轮开始：清掉上一轮残留（含真实进度与匀速跟随状态）
             started = Date()
             finishedAt = nil
-            finishFrom = 0
             real = 0
-            display = 0
-            lastNow = nil
-            realFullSince = nil
             finishScheduled = false
             meltFrozen = 0
         } else if !now, finishedAt == nil, started != nil {
@@ -161,96 +134,35 @@ final class ScanPhase: ObservableObject {
         }
     }
 
-    /// 检测结束：finishFrom 取当前显示值（不跳变），然后补满 → 停留 → 淡出 → 回空闲。
-    /// gen 守卫：期间又开了新一轮就放弃这次收尾，不会把新轮的进度清掉。
+    /// 检测结束：短暂停留 → 交叉淡出 → 回空闲。没有进度条了，不再补满、不再拖时间；
+    /// 菜单栏呼吸由 userScanning 直接驱动，检测一结束就停（见 main.swift）。
+    /// gen 守卫：期间又开了新一轮就放弃这次收尾，不会把新轮状态清掉。
     private func finish() {
         guard finishedAt == nil else { return }
         finishScheduled = false
-        finishFrom = display
-        // 剩余量按同一个匀速速率换算成时长：不管检测多快结束，
-        // 收尾都沿用扫描段的速率走完，整条线从头到尾一个速度，不会蹦。
-        let remain = max(0, 1 - display)
-        finishDuration = max(TimeInterval(remain / Self.scanRate), 0.15)
         finishedAt = Date()
-        // 通知菜单栏「收尾开始」：呼吸继续，直到补满+停留+淡出全结束再停。
-        NotificationCenter.default.post(name: .sentryScanTailBegin, object: nil)
         let gen = started
-        DispatchQueue.main.asyncAfter(deadline: .now() + finishDuration + Self.doneHold) {
-            [weak self] in
+        // 符号在淡出开始时冻结在当前相位，别在淡出途中突然跳回去
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.doneHold) { [weak self] in
             guard let self, self.started == gen, self.finishedAt != nil else { return }
-            // 符号在淡出开始时冻结在当前相位，别在淡出途中突然跳回去
             if let started = self.started {
                 let e = max(0, Date().timeIntervalSince(started))
                 self.meltFrozen = (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
             }
-            // 淡出由补满动画完成后的一个标记驱动（见 progress(at:)）
             self.fadingOut = true
         }
         DispatchQueue.main.asyncAfter(
-            deadline: .now() + finishDuration + Self.doneHold + Self.doneFade
+            deadline: .now() + Self.doneHold + Self.doneFade
         ) { [weak self] in
             guard let self, self.started == gen else { return }
             self.started = nil
             self.finishedAt = nil
-            self.finishFrom = 0
             self.fadingOut = false
             self.meltFrozen = 0
-            self.realFullSince = nil
             self.finishScheduled = false
-            // 收尾彻底结束：菜单栏可以停呼吸、恢复静态图了。
-            NotificationCenter.default.post(name: .sentryScanTailEnd, object: nil)
         }
     }
 
-    /// TimelineView 每帧调用。扫描中匀速推进，完成后从 finishFrom 补到 100%。
-    /// 返回恒定在 0...1，绝不超过 100%。
-    func progress(at now: Date, checking: Bool) -> CGFloat {
-        guard let started else { return 0 }
-        if let finishedAt {
-            // 补满走线性（匀速），和扫描段的速率观感一致；easeOut 会让收尾突然加速。
-            let t = min(max(now.timeIntervalSince(finishedAt) / finishDuration, 0), 1)
-            return min(1, finishFrom + (1 - finishFrom) * CGFloat(t))
-        }
-
-        // 面板关掉再打开时，SwiftUI 的 onChange(of: checking) 可能已经错过
-        // checking=false 的那一次变化，于是本地一直停在「扫描中」。
-        // 这里用 service 的真实状态每帧对一次账：一旦确认检测已经结束，
-        // 就补一次收尾。不能在渲染中改 @Published，派到下一个 runloop。
-        if !checking, !finishScheduled {
-            finishScheduled = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.finishScheduled = false
-                guard self.finishedAt == nil, self.started != nil else { return }
-                self.finish()
-            }
-        }
-
-        // 帧间隔钳到 50ms：面板从后台切回来时别让一帧跳过一大截
-        let dt = lastNow.map { min(max(now.timeIntervalSince($0), 0), 0.05) } ?? 0
-        lastNow = now
-
-        // 全程匀速：固定速率推进，不看真实进度、不分段，前面不再冲。
-        // 到 95% 后若检测还没结束，转成极慢爬行（0.3%/s）封顶 99%，
-        // 让条始终在动，同时把最后一点留给「检测结束」的补满动画。
-        if display < Self.scanCeiling {
-            display = min(Self.scanCeiling, display + CGFloat(dt) * Self.scanRate)
-        } else {
-            display = min(Self.softCap, display + CGFloat(dt) * Self.slowRate)
-        }
-
-        // 兜底：真实进度已 100% 但结束信号迟到/丢失 → 0.6 秒后自己收尾，
-        // 绝不让条停在 95% 或满格死等。正常情况结束信号先到，这条不触发。
-        if real >= 1 {
-            if realFullSince == nil { realFullSince = now }
-            else if now.timeIntervalSince(realFullSince!) >= 0.6, finishedAt == nil {
-                // progress(at:) 在视图渲染期间被调用，不能同步改 @Published；
-                // 派到下一个 runloop 再收尾，避免「渲染中改状态」的警告/循环。
-                DispatchQueue.main.async { [weak self] in self?.finish() }
-            }
-        }
-        return min(Self.softCap, display)
-    }
 
 }
 
@@ -263,11 +175,11 @@ struct ScanPressStyle: ButtonStyle {
     }
 }
 
-/// 底栏「重新扫描」胶囊 —— 最基本的进度条，且和菜单栏图标严格同步：
-///  · 空闲：静止的短线流光圈 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
-///  · 扫描中：checking=true（菜单在转）时蓝条从左平缓铺、数字跟着涨，
-///    两者用同一个 p；短线固定位置、变速滚动（流光感），被蓝条盖住时由深转白；
-///  · 完成：checking=false（菜单停）立刻补到 100%，短暂停留后淡出回空闲。
+/// 底栏「重新扫描」胶囊 —— 不用进度条（假进度看着像卡），只靠符号和文字反馈：
+///  · 空闲：静止的液态单圆 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
+///  · 扫描中：checking=true（菜单在转）时符号做液态聚合循环 + 「扫描中」，
+///    深底白字；检测结束就收尾，不铺条、不涨数字；
+///  · 完成：短暂停留后交叉淡出回空闲（「重新扫描」+ 静止单圆）。
 struct ScanCapsule: View {
     let checking: Bool
     /// service.progress：真实完成比例，只做结束兜底，不推动显示速度
@@ -285,14 +197,13 @@ struct ScanCapsule: View {
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            // 同一个 p 同时喂给蓝条、数字、遮罩，三者永远一致；clamp 防止越界
-            let raw = phase.progress(at: timeline.date, checking: checking)
-            let p = min(max(raw, 0), 1)
+            // 不再画匀速铺满的假进度条（不跟真实进度、看着像卡）。扫描中只靠
+            // 液态符号循环 + 「扫描中」文字表示在扫；检测一结束就收尾回空闲。
             let melt = phase.meltPhase(at: timeline.date)
-            // 文字和蓝条、遮罩共用同一个 p：补满阶段 p 还在匀速走，
-            // 数字就跟着涨；不能拿 finishedAt 当「已满」去写死 100%，
-            // 否则结束信号一到、条还没走完，数字先蹦到 100%。
-            let label = p > 0 ? "\(Int(p * 100))%" : L("重新扫描")
+            // 扫描中（含收尾）显示「扫描中」；淡出阶段和空闲显示「重新扫描」。
+            // 收尾淡出开始时符号冻结、文字切回空闲，交叉淡出不硬跳。
+            let scanning = phase.started != nil && !phase.fadingOut
+            let label = scanning ? L("检测") : L("重新扫描")
 
             Button {
                 guard !checking else { return }
@@ -306,41 +217,15 @@ struct ScanCapsule: View {
                         .animation(.easeOut(duration: 0.10), value: hover.on)
                         .animation(.easeOut(duration: 0.08), value: phase.pressed)
 
-                    // 蓝条 + 白色数字：收尾淡出时一起淡掉，回空闲是滑出去不是硬切。
-                    ZStack(alignment: .leading) {
-                        // 蓝条：画一条和按钮完全同尺寸的整条胶囊，再用左对齐的矩形
-                        // 遮罩裁出左边 p 那一段。绝不「画一条宽度=p 的胶囊」——那样
-                        // p 很小时宽度小于高度，胶囊会缩成一个圆顶出上下边框，右端
-                        // 也跟着变圆，看起来就是蓝块超出按钮边框。整条胶囊 + 裁剪后，
-                        // 右端始终是圆头、上下永远贴着按钮边，低百分比也不会冒出去。
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .frame(width: width, height: Self.height)
-                            .mask(alignment: .leading) {
-                                GeometryReader { g in
-                                    Rectangle()
-                                        .frame(width: g.size.width * p, height: g.size.height)
-                                }
-                            }
-                            .animation(nil, value: p)
+                    // 扫描态（深底＋白字，淡出时淡掉）：液态符号循环 + 「扫描中」。
+                    capsuleContent(label: L("检测"), melt: melt, tinted: true)
+                        .foregroundStyle(Color.white)
+                        .opacity(scanning ? 1 : 0)
+                        .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
 
-                        capsuleContent(label: label, melt: melt, tinted: true)
-                            .foregroundStyle(Color.white)
-                            .mask(alignment: .leading) {
-                                GeometryReader { g in
-                                    Rectangle()
-                                        .frame(width: g.size.width * p, height: g.size.height)
-                                }
-                            }
-                    }
-                    .opacity(phase.fadingOut ? 0 : 1)
-                    .animation(.easeOut(duration: ScanPhase.doneFade), value: phase.fadingOut)
-
-                    // 深色打底：蓝条开始淡出时（此刻蓝条满格、完全盖住底层，切换看不见）
-                    // 就提前切成空闲态的「重新扫描」+ 单圆。这样蓝条带着百分比和冻结相位
-                    // 的符号淡出、这层同时透出，完成瞬间是交叉淡入淡出，不再硬切成文字/圆。
-                    capsuleContent(label: phase.fadingOut ? L("重新扫描") : label,
-                                   melt: phase.fadingOut ? 0 : melt, tinted: false)
+                    // 空闲态（深字）：淡出阶段就提前透出「重新扫描」+ 静止单圆，
+                    // 与上面那层形成交叉淡入淡出，完成时不再硬切。
+                    capsuleContent(label: label, melt: phase.fadingOut ? 0 : melt, tinted: false)
                         .foregroundStyle(Color.primary)
                 }
                 .frame(width: width, height: Self.height)

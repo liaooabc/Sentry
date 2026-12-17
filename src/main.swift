@@ -52,14 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scanAnimating = false
     private var markLayer: CALayer?
     private static let pulsePeriod: CFTimeInterval = 0.65  // 半程；一呼一吸约 1.3s
-    /// 进度条收尾中：检测已结束、但蓝条还在匀速补满/停留/淡出。
-    /// 这段时间呼吸必须继续，等收尾结束通知再停，才和进度条同步。
-    private var scanTailActive = false
-    private var tailBeginObserver: NSObjectProtocol?
-    private var tailEndObserver: NSObjectProtocol?
-    /// userScanning=false 后延迟一拍再停，给收尾开始通知一个到达的机会
-    /// （两个信号谁先到不保证）；面板没开、没有进度条时这一拍后照常停。
-    private var pendingScanStop: DispatchWorkItem?
 
     private let panelSize = NSSize(width: PanelMetrics.width, height: PanelMetrics.height)
     /// NSPopover 的 contentSize 就是整块玻璃的大小，内容直接铺满；
@@ -132,45 +124,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     guard let self else { return }
                     if scanning {
-                        self.pendingScanStop?.cancel()
-                        self.pendingScanStop = nil
                         self.startScanAnimation()
                     } else {
-                        // 检测结束不等于动画结束：进度条还要匀速补满。
-                        // 延迟一拍再停，让「收尾开始」通知先到；真在收尾就别停。
-                        let work = DispatchWorkItem { [weak self] in
-                            Task { @MainActor in
-                                guard let self, !self.scanTailActive else { return }
-                                self.stopScanAnimation()
-                            }
-                        }
-                        self.pendingScanStop = work
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+                        // 检测一结束就停呼吸，不再跟进度条收尾拖时间。
+                        self.stopScanAnimation()
                     }
                 }
             }
-
-        // 进度条收尾开始/结束：呼吸跟着蓝条一起走完，而不是检测一停就停。
-        tailBeginObserver = NotificationCenter.default.addObserver(
-            forName: .sentryScanTailBegin, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.scanTailActive = true
-                self.pendingScanStop?.cancel()
-                self.pendingScanStop = nil
-                self.startScanAnimation()
-            }
-        }
-        tailEndObserver = NotificationCenter.default.addObserver(
-            forName: .sentryScanTailEnd, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.scanTailActive = false
-                self.stopScanAnimation()
-            }
-        }
 
         // 后台查完就刷新角标/图标，不用等用户点一下
         cancellable = service.$updateCount

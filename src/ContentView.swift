@@ -13,11 +13,6 @@ extension Notification.Name {
 
     /// 点更新通知后传过来的 App id：列表翻到「可更新」并定位到那一行。
     static let urRevealRow = Notification.Name("URRevealRow")
-
-    /// 扫描收尾开始/结束：菜单栏呼吸必须跟着进度条一起走完，
-    /// 不能检测一结束就停——进度条还要匀速补满、停留、淡出好几秒。
-    static let sentryScanTailBegin = Notification.Name("SentryScanTailBegin")
-    static let sentryScanTailEnd = Notification.Name("SentryScanTailEnd")
 }
 
 /// 顶栏/分段控件/设置页这些「界面壳」的状态。
