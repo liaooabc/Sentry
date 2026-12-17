@@ -208,6 +208,7 @@ if let data = FileManager.default.contents(atPath: mapPath),
     // vendor/electron 通道的更新页/release 页：官网要推到主站，下载页保留原地址，
     // 否则「官网」按钮会打开 releases 页而不是厂商主页。
     let splitLinks: [String: (String, String)] = [
+        "com.nssurge.surge-mac": ("https://nssurge.com", "https://dl.nssurge.com/mac/v6/Surge-latest.zip"),
         "com.bohemiancoding.sketch3": ("https://www.sketch.com", "https://www.sketch.com/updates/"),
         "md.obsidian": ("https://obsidian.md", "https://obsidian.md/download"),
         "com.stablyai.orca": ("https://github.com/stablyai/orca", "https://github.com/stablyai/orca/releases"),
