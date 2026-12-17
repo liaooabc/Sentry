@@ -315,7 +315,7 @@ final class UpdateService: ObservableObject {
     /// 而且原结果的 checkedAt 还是旧的，下一轮会自动重查。只有从来没查过的才记一条失败。
     private nonisolated static func checkOne(_ app: InstalledApp, previous: CheckResult?,
                                              allowBeta: Bool, force: Bool) async -> CheckResult {
-        await TaskDeadline.race(seconds: TaskDeadline.checkSeconds, onTimeout: {
+        let result = await TaskDeadline.race(seconds: TaskDeadline.checkSeconds, onTimeout: {
             if let previous { return previous }
             return CheckResult(
                 bundleId: app.id, status: .failed, latest: nil, downloadURL: nil,
@@ -326,6 +326,9 @@ final class UpdateService: ObservableObject {
         }, {
             await Checker.check(app, previous: previous, allowBeta: allowBeta, forceCask: force)
         })
+        // 官网/下载页按 bundle id 纠正（通道无关）：electron 等源的更新地址只是安装包直链，
+        // 不该当官网。放在统一出口，新结果和超时兜底都会被修正。
+        return Cask.applyLinks(to: result)
     }
 
     /// 先查有检测源的，用户能更快看到有用结果。
@@ -634,7 +637,12 @@ final class UpdateService: ObservableObject {
 
     /// 「打开下载页」：直达更新源的下载地址（商店页 / dmg / GitHub Release）
     func openUpdate(for row: AppRow) {
-        if let s = row.result?.downloadURL, let url = URL(string: s) {
+        // 点在旧缓存上时也要指对地方：links 覆盖在打开的瞬间再套一次，
+        // 免得还没重扫就点到更新源拼出来的坏地址。
+        let r = Cask.applyLinks(to: row.result ?? CheckResult(bundleId: row.app.id, status: .unknown,
+                                                                latest: nil, downloadURL: nil,
+                                                                note: nil, source: nil, checkedAt: Date()))
+        if let s = r.downloadURL, let url = URL(string: s) {
             NSWorkspace.shared.open(url)
         } else {
             reveal(row.app)
@@ -643,7 +651,10 @@ final class UpdateService: ObservableObject {
 
     /// 左键点一行：去软件自己的官网（不下载、不跳商店产品页）
     func openSite(for row: AppRow) {
-        let site = row.result?.homepage ?? row.result?.downloadURL
+        let r = Cask.applyLinks(to: row.result ?? CheckResult(bundleId: row.app.id, status: .unknown,
+                                                                latest: nil, downloadURL: nil,
+                                                                note: nil, source: nil, checkedAt: Date()))
+        let site = r.homepage ?? r.downloadURL
         if let s = site, let url = URL(string: s) {
             NSWorkspace.shared.open(url)
         } else {

@@ -853,6 +853,20 @@ enum Cask {
                                homepage: entry.homepage,
                                note: note)
     }
+
+    /// 按 bundle id 用 links 表覆盖「官网 / 下载页」两个链接，作用在所有检测通道的结果上。
+    /// 为什么放在最终出口而不是某条通道里：Hermes 这类 Electron App 走 app-update.yml，
+    /// 更新源只给安装包直链（连 host 都是 hermes-assets 而非官网），拿它当官网会把
+    /// 「官网 / 打开下载页」两个按钮都指向一个大 dmg。按 bundle id 覆盖能保证按钮指对地方，
+    /// 且不影响版本号检测（版本仍走各自的源）。
+    static func applyLinks(to r: CheckResult) -> CheckResult {
+        loadMap()
+        guard let bid = r.bundleId.isEmpty ? nil : r.bundleId, let links = linkMap[bid] else { return r }
+        var out = r
+        out.homepage = links.homepage
+        out.downloadURL = links.download
+        return out
+    }
 }
 
 // MARK: - 检测器
