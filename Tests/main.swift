@@ -218,6 +218,20 @@ if let data = FileManager.default.contents(atPath: mapPath),
     print("SKIP  找不到 \(mapPath)（不在仓库根目录跑？）")
 }
 
+// MARK: - normalizeURL：修 electron split("/") 吞空段造成的单斜杠坏链接
+// 回归点：Canva / Comfy / TapNow 等一批 electron App 的官网/下载页存成 https:/xxx.dmg，
+// curl 能容错但 NSWorkspace 打不开，用户点了没反应。
+expectEqual(normalizeURL("https:/desktop-release.canva.cn/Canva.dmg"),
+            "https://desktop-release.canva.cn/Canva.dmg", "少斜杠：https:/ → https://")
+expectEqual(normalizeURL("http:/download.foo.com/a.zip"),
+            "http://download.foo.com/a.zip", "http 单斜杠也修")
+// opencode：yml 的 url 是完整地址，被当文件名拼到目录后 → 取第二段真实地址
+expectEqual(normalizeURL("https://opencode.ai/update/api/https://opencode.ai/files/bin/2.5.1/app.dmg"),
+            "https://opencode.ai/files/bin/2.5.1/app.dmg", "完整 URL 重复拼接 → 取真实地址")
+expectEqual(normalizeURL("https://normal.example.com/a.dmg"),
+            "https://normal.example.com/a.dmg", "正常 URL 原样不动")
+expect(normalizeURL(nil) == nil, "nil 输入 → nil")
+
 // MARK: - electron-updater：app-update.yml → 候选地址
 // 回归点：Electron 包没有 SUFeedURL，全靠包内这份 yml 找出官方版本号。
 // 这里钉住几种真实形态（Motrix / Notion / 洛雪 / Trae / 光鸭云盘）。

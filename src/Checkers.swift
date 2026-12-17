@@ -1,5 +1,36 @@
 import Foundation
 
+/// 修正被拼坏的 URL，返回可打开的地址；不是 http(s) 开头的原样返回。
+/// 两种已知畸形都在这里兜住（纯函数，测试可直接喂）：
+///  1. `https:/foo` / `http:/foo` —— 少一个斜杠。electron 通道用 split("/") 取目录时
+///     Swift 默认吞掉 `https://` 里的空段，拼回去就变成单斜杠，NSWorkspace 打不开。
+///  2. `https://a/b/https://c/d.dmg` —— 清单里 fileName 本身是完整 URL 时被重复拼接，
+///     取第二段真实地址。
+/// 把 electron 清单拼出来的坏 URL 修成能打开的地址（纯函数，测试直接喂）。
+/// - 少斜杠：`https:/x` → `https://x`（split("/") 吞掉空段所致）
+/// - 重复拼接：`https://a/b/https://c/d.dmg` → `https://c/d.dmg`（fileName 是完整 URL）
+func normalizeURL(_ raw: String?) -> String? {
+    guard var s = raw, !s.isEmpty else { return nil }
+    // 找 scheme 第二次出现的位置：从第一个 "://" 之后找下一个 "http(s)://"
+    if let firstScheme = s.range(of: "://"),
+       let second = s.range(of: "https://", range: firstScheme.upperBound..<s.endIndex)
+          ?? s.range(of: "http://", range: firstScheme.upperBound..<s.endIndex) {
+        var start = second.lowerBound
+        while start > s.startIndex {
+            let prev = s.index(before: start)
+            if s[prev].isLetter || s[prev].isNumber || s[prev] == "+" || s[prev] == "-" || s[prev] == "." {
+                start = prev
+            } else { break }
+        }
+        s = String(s[start...])
+    }
+    for scheme in ["https", "http"] {
+        let one = scheme + ":/", two = scheme + "://"
+        if s.hasPrefix(one), !s.hasPrefix(two) { s = two + s.dropFirst(one.count); break }
+    }
+    return s
+}
+
 /// 1.5.0 / v4.13.3 / 2026.39 / "Version 4.13.3" 这种才算版本号，"Download" 这类标题不算。
 /// 尾巴带括号构建号的也算（1.58.0 (91297)）：先拆掉括号再判，不然「有空格」这一条就把它挡了。
 private func looksLikeVersion(_ s: String) -> Bool {
@@ -861,8 +892,13 @@ enum Cask {
     /// 且不影响版本号检测（版本仍走各自的源）。
     static func applyLinks(to r: CheckResult) -> CheckResult {
         loadMap()
-        guard let bid = r.bundleId.isEmpty ? nil : r.bundleId, let links = linkMap[bid] else { return r }
         var out = r
+        // 先修畸形 URL（https:/ 少斜杠、完整 URL 被重复拼接），对所有 App 生效——
+        // 旧缓存里已有的坏链接点开时也会被纠正，不必等重扫。
+        out.homepage = normalizeURL(out.homepage)
+        out.downloadURL = normalizeURL(out.downloadURL)
+        // 再按 bundle id 覆盖官网/下载页（官网域名换过、推不出来的特例）
+        guard let bid = r.bundleId.isEmpty ? nil : r.bundleId, let links = linkMap[bid] else { return out }
         out.homepage = links.homepage
         out.downloadURL = links.download
         return out
@@ -1206,10 +1242,17 @@ enum Checker {
                     lastError = .mismatchedVersion
                     continue
                 }
-                // 下载地址：yml 和安装包同目录，相对文件名直接拼
-                let dir = candidate.split(separator: "/").dropLast().joined(separator: "/")
-                let url = latest.fileName.map { "\(dir)/\($0)" } ?? candidate
-                return .success(Rules.verdict(app, latest: latest.version, url: url,
+                // 下载地址：yml 和安装包同目录，相对文件名直接拼。
+                // omittingEmptySubsequences:false 必须保留 —— 默认会把 https:// 里的空段吞掉，
+                // 拼回去成了 https:/xxx.dmg（少一个斜杠），点开没反应。
+                let dir = candidate.split(separator: "/", omittingEmptySubsequences: false)
+                    .dropLast().joined(separator: "/")
+                let fileName = latest.fileName ?? ""
+                // fileName 本身是完整 URL（opencode 那种）就直接用，别再拼到目录后面
+                let url = fileName.hasPrefix("http://") || fileName.hasPrefix("https://")
+                    ? fileName
+                    : (latest.fileName.map { "\(dir)/\($0)" } ?? candidate)
+                return .success(Rules.verdict(app, latest: latest.version, url: normalizeURL(url) ?? url,
                                               releaseDate: latest.releaseDate, allowBeta: allowBeta))
             }
         }
@@ -1451,6 +1494,9 @@ enum Rules {
     /// 把一个「官方最新版本号」变成检测结果；本机反而更高时给个说明
     static func verdict(_ app: InstalledApp, latest: String, url: String, releaseDate: Date? = nil,
                         allowBeta: Bool = false) -> Checker.Outcome {
+        // 所有来源的 url 统一过一遍：修掉 electron split("/") 吞空段造成的 https:/ 单斜杠，
+        // 以及 fileName 是完整 URL 时的重复拼接。修不了的原样返回，不影响正常地址。
+        let url = normalizeURL(url) ?? url
         // 抓到的要是测试版（2.0.0-beta.3、1.2rc1 这种），就不算更新：只跟正式版比。
         // 例外：本机装的本身就是测试版，那就照常比（用户已经在尝鲜通道上）。
         if !(allowBeta || isPrereleaseVersion(app.version)), isPrereleaseVersion(latest) {
