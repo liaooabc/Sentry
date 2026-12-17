@@ -108,13 +108,20 @@ final class ScanPhase: ObservableObject {
     private var finishScheduled = false
 
     /// 液态聚合符号的循环相位：以 meltPeriod 为一圈，0→1 走一遍散开再聚拢。
-    /// 收尾淡出开始时把相位冻结在当前值，回空闲后归零。
+    /// 收尾淡出时从冻结相位平滑收拢到最近的「单圆」相位（0 或 1），
+    /// 让三圆并成一个的过程与淡出同步，不在某一帧硬切成单圆。
     private static let meltPeriod: TimeInterval = 3.9
     private var meltFrozen: Double = 0
+    private var meltCollapseTo: Double = 0
+    private var fadeStartedAt: Date?
 
     /// 本帧符号在聚散循环里的相位 0...1。
     func meltPhase(at now: Date) -> Double {
-        if fadingOut { return meltFrozen }
+        // 淡出中：从冻结相位线性插值到单圆相位，0.25s 走完、正好和淡出一起结束。
+        if fadingOut, let t0 = fadeStartedAt {
+            let p = min(max(now.timeIntervalSince(t0) / Self.doneFade, 0), 1)
+            return meltFrozen + (meltCollapseTo - meltFrozen) * p
+        }
         guard let started else { return 0 }
         let e = max(0, now.timeIntervalSince(started))
         return (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
@@ -129,6 +136,8 @@ final class ScanPhase: ObservableObject {
             real = 0
             finishScheduled = false
             meltFrozen = 0
+            meltCollapseTo = 0
+            fadeStartedAt = nil
         } else if !now, finishedAt == nil, started != nil {
             finish()
         }
@@ -147,7 +156,12 @@ final class ScanPhase: ObservableObject {
             guard let self, self.started == gen, self.finishedAt != nil else { return }
             if let started = self.started {
                 let e = max(0, Date().timeIntervalSince(started))
-                self.meltFrozen = (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
+                let frozen = (e / Self.meltPeriod).truncatingRemainder(dividingBy: 1)
+                self.meltFrozen = frozen
+                // 就近收拢到单圆（相位 0 或 1 都是静止单圆），最多走半圈，
+                // 不会为了走到某个端点而绕一整圈、在 0.25s 里闪一下散开。
+                self.meltCollapseTo = frozen < 0.5 ? 0 : 1
+                self.fadeStartedAt = Date()
             }
             self.fadingOut = true
         }
@@ -159,6 +173,8 @@ final class ScanPhase: ObservableObject {
             self.finishedAt = nil
             self.fadingOut = false
             self.meltFrozen = 0
+            self.meltCollapseTo = 0
+            self.fadeStartedAt = nil
             self.finishScheduled = false
         }
     }
@@ -200,10 +216,8 @@ struct ScanCapsule: View {
             // 不再画匀速铺满的假进度条（不跟真实进度、看着像卡）。扫描中只靠
             // 液态符号循环 + 「扫描中」文字表示在扫；检测一结束就收尾回空闲。
             let melt = phase.meltPhase(at: timeline.date)
-            // 扫描中（含收尾）显示「扫描中」；淡出阶段和空闲显示「重新扫描」。
-            // 收尾淡出开始时符号冻结、文字切回空闲，交叉淡出不硬跳。
+            // 扫描中（含收尾停留）显示「扫描中」；淡出阶段和空闲显示「重新扫描」。
             let scanning = phase.started != nil && !phase.fadingOut
-            let label = scanning ? L("扫描中") : L("重新扫描")
 
             Button {
                 guard !checking else { return }
@@ -218,15 +232,19 @@ struct ScanCapsule: View {
                         .animation(.easeOut(duration: 0.08), value: phase.pressed)
 
                     // 扫描态（淡出时淡掉）：白色液态符号循环 + 白色「扫描中」。
+                    // 淡出期间 melt 从冻结相位平滑收拢到单圆，与这层的淡出同步。
                     capsuleContent(label: L("扫描中"), melt: melt, tinted: true)
                         .foregroundStyle(Color.white)
                         .opacity(scanning ? 1 : 0)
                         .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
 
-                    // 空闲态（深字）：淡出阶段就提前透出「重新扫描」+ 静止单圆，
-                    // 与上面那层形成交叉淡入淡出，完成时不再硬切。
-                    capsuleContent(label: label, melt: phase.fadingOut ? 0 : melt, tinted: false)
+                    // 空闲态（深字）：内容恒为「重新扫描」+ 静止单圆，扫描期间全透明
+                    // （不垫在底下参与交叉），淡出阶段才从 0 淡入。两层的符号在这一段
+                    // 都朝单圆收拢、形状越来越接近，交叉时看不出切换。
+                    capsuleContent(label: L("重新扫描"), melt: 0, tinted: false)
                         .foregroundStyle(Color.primary)
+                        .opacity(scanning ? 0 : 1)
+                        .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
                 }
                 .frame(width: width, height: Self.height)
                 .scaleEffect(phase.pressed ? 0.97 : 1)
