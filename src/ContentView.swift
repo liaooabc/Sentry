@@ -1023,7 +1023,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
         // 同顶部条：底栏直接坐在系统液态玻璃上，不再另垫材质
     }
 
@@ -1165,7 +1165,7 @@ struct ContentView: View {
             footerButton("power") { onQuit() }
         }
         .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
     }
 
     private func backCapsule(action: @escaping () -> Void) -> some View {
@@ -1302,12 +1302,12 @@ struct ContentView: View {
     private static let barControlHeight: CGFloat = 26      // 分段轨道、按钮和搜索框的统一高度
     /// 顶栏右侧两颗按钮各占一半：(94 - 5) / 2。94 = 底栏三颗圆钮那一排的宽度（26×3 + 8×2）
     private static let halfControlWidth: CGFloat = (barControlHeight * 3 + 16 - 5) / 2
-    /// 顶/底栏悬浮占位高度：顶栏 = padding 10 + 控件 26 + padding 8；底栏 = 8 + 26 + 10。
-    /// 两个值相等（44），按钮离面板上下边框都是 10pt。
+    /// 顶/底栏悬浮占位高度：顶栏 = padding 12 + 控件 26 + padding 8；底栏 = 8 + 26 + 12。
+    /// 两个值相等（46），按钮离面板上下边框都是 12pt。
     /// 列表铺满面板后，用这两个值给 List 内容垫首末留白：静止时首行不压在栏下，
     /// 滚动时留白跟着内容一起走，行就能从毛玻璃栏背后穿过去。
-    static let topInset: CGFloat = 44
-    static let bottomInset: CGFloat = 44
+    static let topInset: CGFloat = 46
+    static let bottomInset: CGFloat = 46
 
     private var tabBar: some View {
         HStack(spacing: 8) {
@@ -1362,7 +1362,7 @@ struct ContentView: View {
             .frame(width: Self.barControlHeight * 3 + 16, height: Self.barControlHeight)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.top, 12)
         .padding(.bottom, 8)
         // 最近搜索：贴在搜索框正下方，只在「正在搜索、还没打字、有历史」时出现。
         // 用 padding 而不是 offset 往下推：offset 是渲染期的位移，不会写进布局，
@@ -1667,7 +1667,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.bottom, 12)
     }
 
     /// 底栏按钮：用系统的玻璃按钮样式，悬停明暗由系统给；
