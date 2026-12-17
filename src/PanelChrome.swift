@@ -194,7 +194,7 @@ struct ScanPressStyle: ButtonStyle {
 /// 底栏「重新扫描」胶囊 —— 不用进度条（假进度看着像卡），只靠符号和文字反馈：
 ///  · 空闲：静止的液态单圆 + 「重新扫描」，hover 底色变亮、按下底色再亮一点；
 ///  · 扫描中：checking=true（菜单在转）时符号做液态聚合循环 + 「扫描中」，
-///    深底白字；检测结束就收尾，不铺条、不涨数字；
+///    颜色跟随系统前景色（深色白、浅色黑）；检测结束就收尾，不铺条、不涨数字；
 ///  · 完成：短暂停留后交叉淡出回空闲（「重新扫描」+ 静止单圆）。
 struct ScanCapsule: View {
     let checking: Bool
@@ -231,17 +231,18 @@ struct ScanCapsule: View {
                         .animation(.easeOut(duration: 0.10), value: hover.on)
                         .animation(.easeOut(duration: 0.08), value: phase.pressed)
 
-                    // 扫描态（淡出时淡掉）：白色液态符号循环 + 白色「扫描中」。
+                    // 扫描态（淡出时淡掉）：液态符号循环 + 「扫描中」，颜色跟随系统
+                    // 前景色（深色白、浅色黑），跟空闲态一致，浅色模式下也看得清。
                     // 淡出期间 melt 从冻结相位平滑收拢到单圆，与这层的淡出同步。
-                    capsuleContent(label: L("扫描中"), melt: melt, tinted: true)
-                        .foregroundStyle(Color.white)
+                    capsuleContent(label: L("扫描中"), melt: melt)
+                        .foregroundStyle(Color.primary)
                         .opacity(scanning ? 1 : 0)
                         .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
 
                     // 空闲态（深字）：内容恒为「重新扫描」+ 静止单圆，扫描期间全透明
                     // （不垫在底下参与交叉），淡出阶段才从 0 淡入。两层的符号在这一段
                     // 都朝单圆收拢、形状越来越接近，交叉时看不出切换。
-                    capsuleContent(label: L("重新扫描"), melt: 0, tinted: false)
+                    capsuleContent(label: L("重新扫描"), melt: 0)
                         .foregroundStyle(Color.primary)
                         .opacity(scanning ? 0 : 1)
                         .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
@@ -264,9 +265,9 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String, melt: Double, tinted: Bool) -> some View {
+    private func capsuleContent(label: String, melt: Double) -> some View {
         HStack(spacing: 5) {
-            MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil, tinted: tinted)
+            MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil)
                 .frame(width: 20, height: 20)
             Text(label)
                 .font(.system(size: 12, weight: .medium))

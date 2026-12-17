@@ -5,14 +5,12 @@ import SwiftUI
 /// 复刻参考录屏的水滴观感。做法走 Core Image 的 goo：白色实心圆 → 高斯模糊 →
 /// alpha 过阈值；相邻圆模糊后的 alpha 尾部叠加越过阈值处，就形成连接的颈部。
 /// 纯位图滤镜、图很小（约 32px），每帧开销可忽略；CIContext / CIFilter 一律复用，
-/// 不在 60Hz 里重建。颜色走参数：压在蓝条上画白色，否则跟随前景色。
+/// 不在 60Hz 里重建。颜色跟随系统前景色（深色白、浅色黑）。
 struct MetaballSpinner: NSViewRepresentable {
     /// 循环相位 0...1
     let phase: CGFloat
     /// 扫描中才有聚散动画；空闲静态聚合为一个圆
     let active: Bool
-    /// 压在蓝色进度条上时画白色
-    let tinted: Bool
 
     func makeNSView(context: Context) -> MetaballView {
         let v = MetaballView()
@@ -23,7 +21,6 @@ struct MetaballSpinner: NSViewRepresentable {
     func updateNSView(_ v: MetaballView, context: Context) {
         v.phase = phase
         v.active = active
-        v.tinted = tinted
         v.needsDisplay = true
     }
 }
@@ -31,7 +28,6 @@ struct MetaballSpinner: NSViewRepresentable {
 final class MetaballView: NSView {
     var phase: CGFloat = 0
     var active = false
-    var tinted = false
 
     private let ci = CIContext(options: nil)
     private let blurFilter = CIFilter(name: "CIGaussianBlur")!
@@ -78,9 +74,11 @@ final class MetaballView: NSView {
                           width: side, height: side)
         ctx.saveGState()
         ctx.draw(mask, in: rect)
-        // sourceIn：只保留 goo 形状内的部分，染成前景色/白色
+        // sourceIn：只保留 goo 形状内的部分，染成系统前景色（深色白、浅色黑）
         ctx.setBlendMode(.sourceIn)
-        ctx.setFillColor((tinted ? NSColor.white : NSColor.labelColor).cgColor)
+        // labelColor 按当前 appearance 动态解析：浅色模式黑、深色模式白，
+        // 跟文字的 Color.primary 一致。
+        ctx.setFillColor(NSColor.labelColor.cgColor)
         ctx.fill(rect)
         ctx.restoreGState()
     }
