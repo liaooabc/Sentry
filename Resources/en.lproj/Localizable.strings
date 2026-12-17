@@ -129,6 +129,7 @@
 "尚未询问" = "Not asked yet";
 "状态未知" = "Unknown";
 "检测" = "Scanning";
+"扫描中" = "Scanning";
 "扫描间隔" = "Scan interval";
 "每小时" = "Hourly";
 "每 6 小时" = "Every 6 hours";

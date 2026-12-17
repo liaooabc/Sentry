@@ -203,7 +203,7 @@ struct ScanCapsule: View {
             // 扫描中（含收尾）显示「扫描中」；淡出阶段和空闲显示「重新扫描」。
             // 收尾淡出开始时符号冻结、文字切回空闲，交叉淡出不硬跳。
             let scanning = phase.started != nil && !phase.fadingOut
-            let label = scanning ? L("检测") : L("重新扫描")
+            let label = scanning ? L("扫描中") : L("重新扫描")
 
             Button {
                 guard !checking else { return }
@@ -217,9 +217,8 @@ struct ScanCapsule: View {
                         .animation(.easeOut(duration: 0.10), value: hover.on)
                         .animation(.easeOut(duration: 0.08), value: phase.pressed)
 
-                    // 扫描态（淡出时淡掉）：系统蓝液态符号循环 + 白色「扫描中」。
-                    // 符号颜色由 MetaballView 自己画（accent），外层 white 只管文字。
-                    capsuleContent(label: L("检测"), melt: melt, tinted: true, accent: true)
+                    // 扫描态（淡出时淡掉）：白色液态符号循环 + 白色「扫描中」。
+                    capsuleContent(label: L("扫描中"), melt: melt, tinted: true)
                         .foregroundStyle(Color.white)
                         .opacity(scanning ? 1 : 0)
                         .animation(.easeOut(duration: ScanPhase.doneFade), value: scanning)
@@ -247,10 +246,9 @@ struct ScanCapsule: View {
     }
 
     @ViewBuilder
-    private func capsuleContent(label: String, melt: Double, tinted: Bool, accent: Bool = false) -> some View {
+    private func capsuleContent(label: String, melt: Double, tinted: Bool) -> some View {
         HStack(spacing: 5) {
-            MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil,
-                            tinted: tinted, accent: accent)
+            MetaballSpinner(phase: CGFloat(melt), active: phase.started != nil, tinted: tinted)
                 .frame(width: 20, height: 20)
             Text(label)
                 .font(.system(size: 12, weight: .medium))
