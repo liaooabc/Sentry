@@ -153,9 +153,15 @@ enum Scanner {
                 ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        let version = (dict["CFBundleShortVersionString"] as? String)
+        var version = (dict["CFBundleShortVersionString"] as? String)
             ?? (dict["CFBundleVersion"] as? String)
             ?? "0"
+        // Obsidian 的 asar 热更新只往用户目录放 obsidian-<版本>.asar，不回写 Info.plist：
+        // 安装包版本停在 1.15.1 时，实际运行版本已经是 1.16.2。取较新的那个当本机版本，
+        // 避免把热更新过的 App 误报成「可更新」。
+        if let hot = hotReloadedVersion(bundleId: bundleId), Ver.isNewer(hot, than: version) {
+            version = hot
+        }
         // 构建号单独留着：Office 这类更新源记的是 build（16.114.26102031），
         // 营销版本号是 16.114.1，只比前者必然误报「有新版本」。
         let build = (dict["CFBundleVersion"] as? String) ?? ""
@@ -194,5 +200,34 @@ enum Scanner {
             installedAt: installedAt,
             lastUsedAt: spot.lastUsed
         )
+    }
+
+    /// Obsidian 的 asar 热更新版本：用户目录 `~/Library/Application Support/obsidian/` 下
+    /// 形如 `obsidian-1.16.2.asar` 的包名。只给 md.obsidian 用，多份残留取版本最大的。
+    private static func hotReloadedVersion(bundleId: String?) -> String? {
+        guard bundleId == "md.obsidian" else { return nil }
+        let dir = NSHomeDirectory() + "/Library/Application Support/obsidian"
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
+        return newestObsidianAsarVersion(in: files)
+    }
+
+    /// 纯逻辑：从用户目录的文件名列表里挑出 `obsidian-<版本>.asar` 的最大版本号。
+    static func newestObsidianAsarVersion(in files: [String]) -> String? {
+        var best: String?
+        for name in files {
+            guard name.hasPrefix("obsidian-"), name.hasSuffix(".asar") else { continue }
+            let v = String(name.dropFirst("obsidian-".count).dropLast(".asar".count))
+            // 只认点分数字版本号，避开 obsidian-backup.asar 之类非版本文件
+            let parts = v.split(separator: ".", omittingEmptySubsequences: false)
+            guard !parts.isEmpty,
+                  parts.allSatisfy({ seg in !seg.isEmpty && seg.allSatisfy { $0.isASCII && $0.isNumber } })
+            else { continue }
+            if let b = best {
+                if Ver.isNewer(v, than: b) { best = v }
+            } else {
+                best = v
+            }
+        }
+        return best
     }
 }

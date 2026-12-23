@@ -745,6 +745,18 @@ expect(sketchVersions == ["2026.4.2", "2026.4.1"],
 expect(Rules.versions(in: "<h2 class=\"other\">2026.4.2</h2>", pattern: Rules.sketchVersionPattern).isEmpty,
        "别的 h2 class 不误抓")
 
+// MARK: - Obsidian asar 热更新版本（Info.plist 停留在安装程序版本，运行版本在用户目录）
+
+expectEqual(Scanner.newestObsidianAsarVersion(in: ["obsidian-1.16.2.asar"]), "1.16.2",
+            "认出热更新包 obsidian-1.16.2.asar 的版本")
+expectEqual(Scanner.newestObsidianAsarVersion(in: ["obsidian-1.15.1.asar", "obsidian-1.16.2.asar", "obsidian-1.14.5.asar"]),
+            "1.16.2", "多份 asar 残留时取版本最大的")
+expectEqual(Scanner.newestObsidianAsarVersion(in: ["obsidian.json", "obsidian-1.16.2.asar", "obsidian-backup.asar", "other-9.9.9.asar"]),
+            "1.16.2", "无关文件和非版本包名不干扰")
+expectEqual(Scanner.newestObsidianAsarVersion(in: ["obsidian.json", "obsidian.log"]), nil,
+            "没有热更新包时返回 nil，继续用 Info.plist 版本")
+expect(Ver.isNewer("1.16.2", than: "1.15.1"), "热更新版本 1.16.2 比安装包 1.15.1 新")
+
 // MARK: -
 
 if failures > 0 {
