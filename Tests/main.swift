@@ -223,13 +223,24 @@ if let data = FileManager.default.contents(atPath: mapPath),
             expectEqual(got?["homepage"], want.0, "\(bid) 官网 → 主站")
             expectEqual(got?["download"], want.1, "\(bid) 下载页 → 保留原地址")
         }
+        expectEqual(linksAll["com.hezongyidev.Bob"]?["homepage"], "https://bobtranslate.com/",
+                    "Bob 官网 → 翻译软件主站（不是 bobwallet.io）")
+        expectEqual(linksAll["com.hezongyidev.Bob"]?["download"], "https://apps.apple.com/cn/app/id1630034110",
+                    "Bob 下载页 → Mac App Store 页")
     }
+    // Bob（翻译 OCR）不能撞 kyokan-bob（Bob Wallet）：文件名映射删掉、bundle 明文排除、商店兜底
+    if let apps = obj["apps"] as? [String: String] {
+        expect(apps["bob.app"] == nil, "bob.app 不再错映射到 kyokan-bob（Bob Wallet）")
+    }
+    expectEqual(KnownLists.current.appStore["com.hezongyidev.Bob"], "fallback",
+                "Bob 走 App Store 兜底取真实版本")
     // 国行 Affinity：名字跟国际版 cask affinity 撞了，但版本各自走，明文排除。
     if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let excluded = obj["exclude"] as? [String] {
         expect(excluded.contains("com.canva.affinity-cn"), "国行 Affinity 排除国际版 cask")
         expect(excluded.contains("com.nousresearch.hermes"), "Hermes 本体排除 cask（版本写死 0.0.0，靠自更新）")
         expect(excluded.contains("com.nousresearch.hermes.setup"), "Hermes 安装器壳也排除 cask")
+        expect(excluded.contains("com.hezongyidev.Bob"), "Bob 明文排除 cask（避免撞 Bob Wallet）")
     } else {
         print("FAIL  cask-map.json 缺 exclude 段（国行 Affinity / Hermes 会误报）")
     }

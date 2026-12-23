@@ -16,11 +16,13 @@
 
   "appStore": {
     "com.ideasoncanvas.mindnode": "preferred",
-    "com.onmyway133.PastePal": "fallback"
+    "com.onmyway133.PastePal": "fallback",
+    "com.hezongyidev.Bob": "fallback"
   },
   "_appStore_why": {
     "com.ideasoncanvas.mindnode": "商店记录是 iosUniversal 通用 App，版本号就是 Mac 版 2026.x；官网发布说明页要 6~8 秒还常被并发挤成超时，商店几百毫秒就回，所以商店优先。",
-    "com.onmyway133.PastePal": "商店 2.17.0 / 独立版 2.22.4，商店落后，抢第一顺位就等于放弃真正的版本号；但 appcast 挂在 raw.githubusercontent.com 上国内时不时 TLS 失败，那时商店记录至少能说清装的是最新独立版，所以只做兜底。"
+    "com.onmyway133.PastePal": "商店 2.17.0 / 独立版 2.22.4，商店落后，抢第一顺位就等于放弃真正的版本号；但 appcast 挂在 raw.githubusercontent.com 上国内时不时 TLS 失败，那时商店记录至少能说清装的是最新独立版，所以只做兜底。",
+    "com.hezongyidev.Bob": "Bob（翻译与 OCR）是 Mac App Store 应用，但包内收据只有 20 字节被判非商店包；cask 按文件名 bob.app 会错撞 kyokan-bob（Bob Wallet，官网 bobwallet.io、版本 2.1.0）。已排除该错配，商店兜底取真实版本（与本机一致），官网和下载页另由 links 指向 bobtranslate.com / MAS 页。"
   },
 
   "masReleaseNotes": {
