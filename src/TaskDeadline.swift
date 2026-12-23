@@ -65,3 +65,21 @@ enum TaskDeadline {
         }
     }
 }
+
+/// 用户扫描看门狗的复位判定。
+///
+/// `userScanning` 是「扫描中」动画的唯一信号，任何出口漏了复位都会让界面永久停在扫描中、
+/// 且按钮被 `guard !checking` 锁死。两条复位条件：
+///  · 孤儿态：动画亮着，但底层既没在扫盘、也没在检测、也没排队补跑 —— 正常流程里
+///    rescan 完成到 checkAll 置 checking=true 是同步衔接的，不会出现这个空档，
+///    所以只要出现就一定是状态漏复位；
+///  · 绝对上限：底层任务真挂死时连 checking 都下不来，到点强制收场让用户能重新点。
+enum ScanWatchdog {
+    static func shouldReset(userScanning: Bool, scanning: Bool, checking: Bool,
+                            pendingUserScan: Bool, elapsed: TimeInterval,
+                            hardLimit: TimeInterval = 5 * 60) -> Bool {
+        guard userScanning else { return false }
+        let orphaned = !scanning && !checking && !pendingUserScan
+        return orphaned || elapsed >= hardLimit
+    }
+}

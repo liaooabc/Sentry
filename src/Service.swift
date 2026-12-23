@@ -43,6 +43,11 @@ final class UpdateService: ObservableObject {
     /// 用户点了「重新扫描」但当时正忙（后台检测/磁盘扫描在跑），先记账，
     /// 等那一轮结束立刻补跑一次全量。绝不静默丢掉用户的点击 —— 那是「点了没反应/卡住」。
     private var pendingUserScan = false
+    /// 用户扫描看门狗：任何出口漏了 userScanning=false 都不该让界面永久停在「扫描中」。
+    private var userScanWatchdog: DispatchWorkItem?
+    private var userScanStartedAt: Date?
+    private static let watchdogPoll: TimeInterval = 0.5
+    private static let userScanHardLimit: TimeInterval = 5 * 60
 
     // 真正的实现在 Models.swift 的 SentrySupportDir：Cask 枚举在并发 Task 里也要用它
     static let supportDir: URL = SentrySupportDir
@@ -70,7 +75,7 @@ final class UpdateService: ObservableObject {
         guard !userScanning else { return }   // 用户这一轮正在进行，忽略连点
         // 立即置起动画：点了马上有反馈。若当前忙（后台检测/磁盘扫描在跑），
         // 这轮动画会一直走到补跑的那轮真正结束，中间不留「点了没反应」的空窗。
-        userScanning = true
+        beginUserScan()
         // 进度条此刻就会开始走：先把上一轮的残留进度清掉，否则一点击
         // 就跳到旧百分比（真实进度要等检测真正开始才会重新赋值）。
         progress = 0
@@ -82,8 +87,50 @@ final class UpdateService: ObservableObject {
     }
 
     private func startUserScan() {
-        userScanning = true
+        beginUserScan()
         rescan(thenCheck: true, force: true, byUser: true)
+    }
+
+    /// 用户扫描置起：挂上看门狗，任何漏复位的路径都能自愈。
+    private func beginUserScan() {
+        userScanning = true
+        userScanStartedAt = Date()
+        armUserScanWatchdog()
+    }
+
+    /// 用户扫描收尾：清动画信号并撤看门狗。
+    private func finishUserScan() {
+        guard userScanning else { return }
+        userScanning = false
+        userScanStartedAt = nil
+        userScanWatchdog?.cancel()
+        userScanWatchdog = nil
+    }
+
+    /// 每 0.5 秒巡检一次。正常流程不会出现「动画亮着但底层全空」，一旦出现说明
+    /// 某条出口漏了 drain，立刻收场；另有 5 分钟绝对上限兜底底层任务真挂死。
+    private func armUserScanWatchdog() {
+        userScanWatchdog?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.userScanWatchdog = nil
+            guard let started = self.userScanStartedAt else { return }
+            let elapsed = Date().timeIntervalSince(started)
+            guard ScanWatchdog.shouldReset(
+                userScanning: self.userScanning, scanning: self.scanning,
+                checking: self.checking, pendingUserScan: self.pendingUserScan,
+                elapsed: elapsed, hardLimit: Self.userScanHardLimit
+            ) else {
+                self.armUserScanWatchdog()
+                return
+            }
+            // 只有绝对上限（底层真挂死）才需要顺手清 checking，让下一轮能重新起来
+            if elapsed >= Self.userScanHardLimit { self.checking = false }
+            self.pendingUserScan = false
+            self.finishUserScan()
+        }
+        userScanWatchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.watchdogPoll, execute: work)
     }
 
     /// 忙的那轮结束后，把欠着的用户扫描补上。所有「系统空闲」的出口都调它。
@@ -100,7 +147,11 @@ final class UpdateService: ObservableObject {
     ///   - force: 检测时是否忽略新鲜度（用户手动点「扫描」时用 true）
     ///   - byUser: 是否由用户主动触发。只有它置起 userScanning，驱动动画
     func rescan(thenCheck: Bool = false, force: Bool = false, byUser: Bool = false) {
-        guard !scanning else { return }
+        guard !scanning else {
+            // 撞上后台扫盘：用户这一轮不能静默丢，记账等那轮收尾 drain
+            if byUser { pendingUserScan = true }
+            return
+        }
         scanning = true
         Task { [weak self] in
             let found = await Task.detached(priority: .utility) { Scanner.scan() }.value
@@ -150,6 +201,10 @@ final class UpdateService: ObservableObject {
                 }
                 if !need.isEmpty {
                     self.checkAll(force: true, only: need)
+                } else {
+                    // 后台扫盘期间用户点了重新扫描、而这轮又没有要补查的 App：
+                    // 这里就是「系统空闲」出口，必须 drain，否则 userScanning 永久卡 true。
+                    self.drainPendingUserScan()
                 }
             }
         }
@@ -222,7 +277,12 @@ final class UpdateService: ObservableObject {
         }
         // 还没扫到 App：先扫，扫完自动接着查这一轮，别在这里空转
         guard !apps.isEmpty else {
-            rescan(thenCheck: true, force: force, byUser: byUser)
+            if scanning {
+                // 磁盘扫描已在跑，rescan 会被挡；记账等它收尾补跑
+                if byUser { pendingUserScan = true }
+            } else {
+                rescan(thenCheck: true, force: force, byUser: byUser)
+            }
             return
         }
 
@@ -249,7 +309,7 @@ final class UpdateService: ObservableObject {
             .sorted { priority($0) > priority($1) }
         guard !targets.isEmpty else {
             // 没有要查的（例如全被忽略）：这一轮实际上没跑，别让 userScanning 卡在 true
-            if byUser { userScanning = false }
+            if byUser { self.finishUserScan() }
             drainPendingUserScan()
             return
         }
@@ -293,7 +353,7 @@ final class UpdateService: ObservableObject {
             self.progress = 1
             // 用户这一轮结束：动画信号归零（菜单停、进度条补到 100%）。
             // 后台轮 byUser=false，不动 userScanning。
-            if byUser { self.userScanning = false }
+            if byUser { self.finishUserScan() }
             self.save()
             self.notifyIfNeeded()
             self.retryFailedIfNeeded()

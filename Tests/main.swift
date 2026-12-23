@@ -757,6 +757,31 @@ expectEqual(Scanner.newestObsidianAsarVersion(in: ["obsidian.json", "obsidian.lo
             "没有热更新包时返回 nil，继续用 Info.plist 版本")
 expect(Ver.isNewer("1.16.2", than: "1.15.1"), "热更新版本 1.16.2 比安装包 1.15.1 新")
 
+// MARK: - 用户扫描看门狗：漏复位 / 底层挂死时强制收场
+
+let watchdogLimit: TimeInterval = 300
+expect(!ScanWatchdog.shouldReset(userScanning: false, scanning: false, checking: false,
+                                 pendingUserScan: false, elapsed: 999, hardLimit: watchdogLimit),
+       "没在用户扫描时不复位")
+expect(!ScanWatchdog.shouldReset(userScanning: true, scanning: true, checking: false,
+                                 pendingUserScan: false, elapsed: 1, hardLimit: watchdogLimit),
+       "正在扫盘时不误判")
+expect(!ScanWatchdog.shouldReset(userScanning: true, scanning: false, checking: true,
+                                 pendingUserScan: false, elapsed: 10, hardLimit: watchdogLimit),
+       "正在检测时不误判")
+expect(!ScanWatchdog.shouldReset(userScanning: true, scanning: false, checking: false,
+                                 pendingUserScan: true, elapsed: 1, hardLimit: watchdogLimit),
+       "有排队补跑时不误判")
+expect(ScanWatchdog.shouldReset(userScanning: true, scanning: false, checking: false,
+                                pendingUserScan: false, elapsed: 0.5, hardLimit: watchdogLimit),
+       "动画亮着但底层全空=漏复位，立刻收场")
+expect(!ScanWatchdog.shouldReset(userScanning: true, scanning: false, checking: true,
+                                 pendingUserScan: false, elapsed: 299, hardLimit: watchdogLimit),
+       "检测未到 5 分钟绝对上限不强制中断")
+expect(ScanWatchdog.shouldReset(userScanning: true, scanning: false, checking: true,
+                                pendingUserScan: false, elapsed: 300, hardLimit: watchdogLimit),
+       "底层任务挂死超过 5 分钟强制收场")
+
 // MARK: -
 
 if failures > 0 {
