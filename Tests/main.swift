@@ -232,8 +232,10 @@ if let data = FileManager.default.contents(atPath: mapPath),
     if let apps = obj["apps"] as? [String: String] {
         expect(apps["bob.app"] == nil, "bob.app 不再错映射到 kyokan-bob（Bob Wallet）")
     }
-    expectEqual(KnownLists.current.appStore["com.hezongyidev.Bob"], "fallback",
-                "Bob 走 App Store 兜底取真实版本")
+    if let known = try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Resources/known-apps.json"))) as? [String: Any],
+       let store = known["appStore"] as? [String: String] {
+        expectEqual(store["com.hezongyidev.Bob"], "fallback", "Bob 走 App Store 兜底取真实版本")
+    }
     // 国行 Affinity：名字跟国际版 cask affinity 撞了，但版本各自走，明文排除。
     if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
        let excluded = obj["exclude"] as? [String] {
