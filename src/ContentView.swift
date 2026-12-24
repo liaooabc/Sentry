@@ -400,6 +400,7 @@ final class HoverBarView: NSView {
 
         // 菜单（排序下拉、行右键）跟踪期间挂起跟随：菜单是独立窗口，
         // 指针在菜单项上下移动时坐标仍落在列表行上，不挂起蓝条就跟着在底层乱跑。
+        // 但不收起蓝条：右键菜单弹出时把蓝底冻在被右键的那一行，用户才看得出点的是谁。
         // 系统菜单和 SwiftUI Menu 都会发这两个通知，进程内 NotificationCenter 即可。
         menuObservers = [
             NotificationCenter.default.addObserver(
@@ -407,7 +408,8 @@ final class HoverBarView: NSView {
             ) { [weak self] _ in
                 guard let self else { return }
                 self.menuTracking = true
-                self.dismiss()   // 收起蓝条、熄掉文字高亮，菜单期间底层保持干净
+                self.freeze()      // 冻结在当前行：不收蓝底、不熄文字，也不再读鼠标
+                self.lastPoint = nil
             },
             NotificationCenter.default.addObserver(
                 forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main
@@ -465,7 +467,7 @@ final class HoverBarView: NSView {
         // alpha 每帧朝目标插值。放在所有 early return 之前：freeze / 离开页 /
         // grace 等待 / 收尾 dismiss 这些路径都照样把淡出走完，不再一帧硬切。
         advanceAlpha(dt: dt)
-        // 菜单跟踪期间完全停手：蓝条已在 didBeginTracking 时收起，
+        // 菜单跟踪期间完全停手：蓝条已在 didBeginTracking 时冻结在被右键的那一行，
         // 这里不再读鼠标、不再找行、不再点亮文字，底层列表保持静止。
         guard !menuTracking else { return }
 
